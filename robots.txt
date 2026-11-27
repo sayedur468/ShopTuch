@@ -1,0 +1,7 @@
+User-agent: *
+Allow: /
+Disallow: /admin
+Disallow: /account
+Disallow: /checkout
+Disallow: /login
+# After deployment, add: Sitemap: https://YOUR-REAL-DOMAIN/sitemap.xml
