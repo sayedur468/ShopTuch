@@ -137,8 +137,7 @@ export default function AdminPage() {
     setBusy(true);
     setError("");
 
-    const tasks: Promise<any>[] = [];
-
+    const tasks: PromiseLike<any>[] = [];
     if (canCatalog) {
       tasks.push(
         supabase
