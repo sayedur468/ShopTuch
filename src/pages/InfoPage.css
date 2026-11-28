@@ -1,0 +1,144 @@
+
+.info-page {
+  background: #f8f7f4;
+  color: #171717;
+  min-height: 65vh;
+  padding-bottom: 90px;
+}
+
+.info-hero {
+  padding: 105px 24px 85px;
+  text-align: center;
+  background: #efeee9;
+}
+
+.info-eyebrow,
+.info-bottom > span {
+  font-size: 10px;
+  letter-spacing: 3px;
+  font-weight: 600;
+  color: #8b7957;
+}
+
+.info-hero h1 {
+  font-family: "Cormorant Garamond", Georgia, serif;
+  font-size: clamp(42px, 7vw, 76px);
+  font-weight: 500;
+  line-height: 1.05;
+  margin: 22px 0;
+}
+
+.info-intro {
+  max-width: 620px;
+  margin: 0 auto;
+  color: #77736d;
+  font-size: 14px;
+  line-height: 1.9;
+}
+
+.info-inner {
+  width: min(900px, calc(100% - 40px));
+  margin: 0 auto;
+}
+
+.info-sections {
+  padding-top: 45px;
+}
+
+.info-section {
+  display: grid;
+  grid-template-columns: 55px 1fr;
+  gap: 18px;
+  padding: 32px 0;
+  border-bottom: 1px solid #dedbd4;
+}
+
+.info-number {
+  color: #a18b64;
+  font-family: "Cormorant Garamond", Georgia, serif;
+  font-size: 23px;
+}
+
+.info-section h2,
+.info-bottom h2 {
+  font-family: "Cormorant Garamond", Georgia, serif;
+  font-size: 29px;
+  font-weight: 500;
+  margin: 0 0 10px;
+}
+
+.info-section p {
+  color: #77736d;
+  font-size: 14px;
+  line-height: 1.9;
+  margin: 0;
+}
+
+.info-bottom {
+  margin-top: 75px;
+  padding: 55px 25px;
+  text-align: center;
+  background: #171717;
+  color: white;
+}
+
+.info-bottom h2 {
+  font-size: 38px;
+  margin: 16px 0;
+}
+
+.info-bottom a {
+  color: #d6c39b;
+  display: block;
+  margin: 12px 0;
+  text-decoration: none;
+}
+
+.info-back {
+  display: inline-block;
+  margin-top: 25px;
+  padding: 12px 22px;
+  border: 1px solid #a18b64;
+  color: #8b7957;
+  text-decoration: none;
+  font-size: 11px;
+  letter-spacing: 1px;
+  text-transform: uppercase;
+}
+
+.info-bottom .info-back {
+  color: white;
+}
+
+.info-contact {
+  margin-top: 35px;
+  padding: 22px;
+  background: #efeee9;
+  color: #666;
+  font-size: 14px;
+  line-height: 2;
+}
+
+.info-contact a {
+  color: #8b7957;
+}
+
+@media (max-width: 600px) {
+  .info-hero {
+    padding: 75px 20px 65px;
+  }
+
+  .info-section {
+    grid-template-columns: 35px 1fr;
+    gap: 10px;
+    padding: 25px 0;
+  }
+
+  .info-section h2 {
+    font-size: 25px;
+  }
+
+  .info-bottom {
+    margin-top: 50px;
+  }
+}
