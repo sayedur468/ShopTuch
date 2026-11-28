@@ -309,3 +309,30 @@
     line-height: 1.6;
   }
 }
+
+
+/* SHOP BY CATEGORY - MOBILE ONE LINE */
+
+@media (max-width: 600px) {
+  .category-section .section-heading {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 12px;
+  }
+
+  .category-section .section-heading > div {
+    width: 100%;
+  }
+
+  .category-section .section-heading h2 {
+    font-size: clamp(25px, 7vw, 30px);
+    white-space: nowrap;
+    letter-spacing: -1px;
+    margin-bottom: 0;
+  }
+
+  .category-section .section-heading > a {
+    align-self: flex-end;
+  }
+}
