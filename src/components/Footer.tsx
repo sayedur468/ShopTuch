@@ -4,24 +4,7 @@ import { Link } from "react-router-dom";
 export default function Footer() {
   return (
     <footer className="site-footer">
-      <div className="footer-benefits">
-        <div>
-          <span>01</span>
-          <h4>Considered selection</h4>
-          <p>Pieces chosen with intention</p>
-        </div>
-        <div>
-          <span>02</span>
-          <h4>Secure shopping</h4>
-          <p>A considered checkout experience</p>
-        </div>
-        <div>
-          <span>03</span>
-          <h4>Here to help</h4>
-          <p>Support when you need it</p>
-        </div>
-      </div>
-
+      
       <div className="footer-main">
         <div className="footer-brand">
           <Link className="wordmark footer-mark" to="/">
