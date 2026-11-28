@@ -125,19 +125,6 @@ const pages: Record<string, PageContent> = {
   }
 };
 
-const titles: Record<string, string> = {
-  about: "About Us",
-  contact: "Contact Us",
-  faq: "FAQ",
-  "size-guide": "Size Guide",
-  "track-order": "Track Order",
-  shipping: "Shipping & Delivery",
-  returns: "Returns & Refunds",
-  exchange: "Exchange Policy",
-  privacy: "Privacy Policy",
-  terms: "Terms & Conditions",
-  payment: "Payment Policy"
-};
 
 export default function InfoPage() {
   const { slug = "" } = useParams();
