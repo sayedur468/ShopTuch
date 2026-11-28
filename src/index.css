@@ -336,3 +336,56 @@
     align-self: flex-end;
   }
 }
+
+
+/* HOMEPAGE INTRO SPACING REDUCTION */
+
+@media (max-width: 600px) {
+  .intro.section {
+    padding-top: 38px !important;
+    padding-bottom: 30px !important;
+  }
+
+  .intro .eyebrow {
+    margin-bottom: 16px;
+  }
+
+  .intro h2 {
+    margin-top: 0;
+    margin-bottom: 18px;
+    line-height: 1.12;
+  }
+
+  .intro .intro-copy {
+    margin-top: 12px;
+    margin-bottom: 22px;
+    line-height: 1.55;
+  }
+
+  .intro .text-link {
+    margin-top: 8px;
+  }
+
+  .category-section {
+    padding-top: 30px !important;
+  }
+
+  .category-section .section-heading h2 {
+    white-space: nowrap;
+  }
+}
+
+
+/* HOMEPAGE HEADING SIZE - MOBILE */
+
+@media (max-width: 600px) {
+  .intro h2 {
+    font-size: 27px !important;
+    line-height: 1.2 !important;
+  }
+
+  .category-section .section-heading h2 {
+    font-size: 23px !important;
+    line-height: 1.25 !important;
+  }
+}
