@@ -265,3 +265,9 @@
     line-height: 1.5;
   }
 }
+
+
+/* Remove unnecessary gap above footer */
+.site-footer {
+  margin-top: 0 !important;
+}
