@@ -1,6 +1,3 @@
-export default function Footer() {
-  return (
-    
 import { Link } from "react-router-dom";
 
 export default function Footer() {
@@ -28,13 +25,6 @@ export default function Footer() {
       <small>
         © {new Date().getFullYear()} ShopTuch. All rights reserved.
       </small>
-    </footer>
-  );
-}
- className="site-footer">
-      <div className="container">
-        <p>© {new Date().getFullYear()} ShopTuch. All rights reserved.</p>
-      </div>
     </footer>
   );
 }
