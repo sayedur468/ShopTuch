@@ -389,3 +389,20 @@
     line-height: 1.25 !important;
   }
 }
+
+
+/* REMOVE ALL CATEGORIES LINK AND REDUCE SPACING */
+
+.category-section .section-heading > a {
+  display: none !important;
+}
+
+.category-section .section-heading {
+  margin-bottom: 18px !important;
+}
+
+@media (max-width: 600px) {
+  .category-section .section-heading {
+    margin-bottom: 14px !important;
+  }
+}
