@@ -17,15 +17,6 @@ export default function Footer() {
         </div>
 
         <div className="footer-column">
-          <h4>SHOP</h4>
-          <Link to="/shop">Shop All</Link>
-          <Link to="/shop?category=men">Men</Link>
-          <Link to="/shop?category=women">Women</Link>
-          <Link to="/shop?category=baby">Baby</Link>
-          <Link to="/wishlist">Wishlist</Link>
-        </div>
-
-        <div className="footer-column">
           <h4>CLIENT CARE</h4>
           <Link to="/contact">Contact Us</Link>
           <Link to="/faq">FAQs</Link>
