@@ -34,7 +34,7 @@ export default function LoginPage() {
     setSuccess("");
 
     if (!isSupabaseConfigured) {
-      setError("Supabase configuration প্রয়োজন।");
+      setError("Supabase configuration is required.");
       return;
     }
 
@@ -42,19 +42,19 @@ export default function LoginPage() {
     const cleanName = name.trim();
 
     if (!cleanEmail) {
-      setError("Email address দিন।");
-      return;
-    }
+  setError("Please enter your email address.");
+  return;
+}
 
-    if (password.length < 8) {
-      setError("Password কমপক্ষে ৮ অক্ষরের হতে হবে।");
-      return;
-    }
+if (password.length < 8) {
+  setError("Password must be at least 8 characters long.");
+  return;
+}
 
-    if (mode === "signup" && !cleanName) {
-      setError("আপনার নাম লিখুন।");
-      return;
-    }
+if (mode === "signup" && !cleanName) {
+  setError("Please enter your full name.");
+  return;
+}
 
     setBusy(true);
 
@@ -71,7 +71,7 @@ export default function LoginPage() {
           navigate("/account", { replace: true });
         } else {
           setSuccess(
-            "Account registration সফল হয়েছে। Email verification প্রয়োজন হলে আপনার Email Inbox পরীক্ষা করুন।"
+            "Account registration successful. Please check your email inbox if verification is required."
           );
           setPassword("");
         }
