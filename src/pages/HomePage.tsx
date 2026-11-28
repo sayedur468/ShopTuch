@@ -6,9 +6,9 @@ import { demoProducts } from "../data/demoProducts";
 import ProductCard from "../components/ProductCard";
 
 const banners = [
-  { image: "/assets/banners/hero-men.png", alt: "Premium Men's Fashion" },
-  { image: "/assets/banners/hero-women.png", alt: "Premium Women's Fashion" },
-  { image: "/assets/banners/hero-kids.png", alt: "Kids Fashion" },
+  { image: "/assets/images/banners/hero-men.png", alt: "Premium Men's Fashion" },
+  { image: "/assets/images/banners/hero-women.png", alt: "Premium Women's Fashion" },
+  { image: "/assets/images/banners/hero-kids.png", alt: "Kids Fashion" },
 ];
 
 const categories = [
