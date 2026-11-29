@@ -108,6 +108,7 @@ export default function AdminPage() {
 
   const [editingProduct, setEditingProduct] = useState<any>(null);
 const [editImageId, setEditImageId] = useState<string | null>(null);
+  const [products, setProducts] = useState<ProductRow[]>([]);
   const [orders, setOrders] = useState<OrderRow[]>([]);
   const [categories, setCategories] = useState<CategoryRow[]>([]);
   const [coupons, setCoupons] = useState<CouponRow[]>([]);
@@ -423,8 +424,8 @@ async function openProductEditor(p: ProductRow) {
 async function saveProductEditor(e: React.FormEvent<HTMLFormElement>) {
   e.preventDefault();
 
-  if (!supabase || !editingProduct) return;
-
+const client = supabase;
+if (!client || !editingProduct) return;
   await run(async () => {
     const price = Number(editingProduct.regular_price);
     const salePrice =
@@ -448,7 +449,7 @@ async function saveProductEditor(e: React.FormEvent<HTMLFormElement>) {
       throw new Error("Enter a valid sale price.");
     }
 
-    const { error } = await supabase
+    const { error } = await client
       .from("products")
       .update({
         name: editingProduct.name.trim(),
@@ -467,7 +468,7 @@ async function saveProductEditor(e: React.FormEvent<HTMLFormElement>) {
 
     if (imageUrl) {
       if (editImageId) {
-        const { error: imageError } = await supabase
+        const { error: imageError } = await client
           .from("product_images")
           .update({
             url: imageUrl,
@@ -477,7 +478,7 @@ async function saveProductEditor(e: React.FormEvent<HTMLFormElement>) {
 
         if (imageError) throw imageError;
       } else {
-        const { error: imageError } = await supabase
+        const { error: imageError } = await client
           .from("product_images")
           .insert({
             product_id: editingProduct.id,
