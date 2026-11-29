@@ -106,7 +106,8 @@ export default function AdminPage() {
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
 
-  const [products, setProducts] = useState<ProductRow[]>([]);
+  const [editingProduct, setEditingProduct] = useState<any>(null);
+const [editImageId, setEditImageId] = useState<string | null>(null);
   const [orders, setOrders] = useState<OrderRow[]>([]);
   const [categories, setCategories] = useState<CategoryRow[]>([]);
   const [coupons, setCoupons] = useState<CouponRow[]>([]);
@@ -376,6 +377,124 @@ export default function AdminPage() {
     if (error) throw error;
   }
 
+async function openProductEditor(p: ProductRow) {
+  if (!supabase) return;
+
+  setBusy(true);
+  setError("");
+  setMessage("");
+
+  try {
+    const { data, error } = await supabase
+      .from("products")
+      .select(
+        "id,name,slug,sku,description,regular_price,sale_price,category_id"
+      )
+      .eq("id", p.id)
+      .single();
+
+    if (error) throw error;
+
+    const { data: image, error: imageError } = await supabase
+      .from("product_images")
+      .select("id,url")
+      .eq("product_id", p.id)
+      .order("sort_order")
+      .limit(1)
+      .maybeSingle();
+
+    if (imageError) throw imageError;
+
+    setEditImageId(image?.id ?? null);
+
+    setEditingProduct({
+      ...data,
+      image_url: image?.url ?? "",
+    });
+  } catch (e) {
+    setError(
+      e instanceof Error ? e.message : "Could not open product."
+    );
+  } finally {
+    setBusy(false);
+  }
+}
+
+async function saveProductEditor(e: React.FormEvent<HTMLFormElement>) {
+  e.preventDefault();
+
+  if (!supabase || !editingProduct) return;
+
+  await run(async () => {
+    const price = Number(editingProduct.regular_price);
+    const salePrice =
+      editingProduct.sale_price === "" ||
+      editingProduct.sale_price === null
+        ? null
+        : Number(editingProduct.sale_price);
+
+    if (!editingProduct.name.trim() || !editingProduct.slug.trim()) {
+      throw new Error("Product name and slug are required.");
+    }
+
+    if (!Number.isFinite(price) || price <= 0) {
+      throw new Error("Enter a valid regular price.");
+    }
+
+    if (
+      salePrice !== null &&
+      (!Number.isFinite(salePrice) || salePrice < 0 || salePrice > price)
+    ) {
+      throw new Error("Enter a valid sale price.");
+    }
+
+    const { error } = await supabase
+      .from("products")
+      .update({
+        name: editingProduct.name.trim(),
+        slug: editingProduct.slug.trim(),
+        sku: editingProduct.sku.trim().toUpperCase(),
+        description: editingProduct.description || "",
+        regular_price: price,
+        sale_price: salePrice,
+        category_id: editingProduct.category_id || null,
+      })
+      .eq("id", editingProduct.id);
+
+    if (error) throw error;
+
+    const imageUrl = editingProduct.image_url.trim();
+
+    if (imageUrl) {
+      if (editImageId) {
+        const { error: imageError } = await supabase
+          .from("product_images")
+          .update({
+            url: imageUrl,
+            alt: editingProduct.name,
+          })
+          .eq("id", editImageId);
+
+        if (imageError) throw imageError;
+      } else {
+        const { error: imageError } = await supabase
+          .from("product_images")
+          .insert({
+            product_id: editingProduct.id,
+            url: imageUrl,
+            alt: editingProduct.name,
+            sort_order: 0,
+          });
+
+        if (imageError) throw imageError;
+      }
+    }
+
+    setEditingProduct(null);
+    setEditImageId(null);
+  });
+}
+  
   async function addCategory(form: HTMLFormElement) {
     if (!supabase) return;
 
