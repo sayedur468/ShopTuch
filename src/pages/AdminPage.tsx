@@ -831,7 +831,12 @@ async function saveProductEditor(e: React.FormEvent<HTMLFormElement>) {
             {products.map((p) => (
               <div className="admin-row" key={p.id}>
                 <div>
-                  <b>{p.name}</b>
+                  <b
+  onClick={() => void openProductEditor(p)}
+  style={{ cursor: "pointer", textDecoration: "underline" }}
+>
+  {p.name}
+</b>
                   <small>{p.sku || p.slug}</small>
                 </div>
                 <strong>{money(p.sale_price ?? p.regular_price)}</strong>
@@ -844,6 +849,159 @@ async function saveProductEditor(e: React.FormEvent<HTMLFormElement>) {
               </div>
             ))}
           </div>
+          {editingProduct && (
+  <div className="admin-panel" style={{ gridColumn: "1 / -1" }}>
+    <h2>Edit Product</h2>
+
+    <form className="admin-form" onSubmit={saveProductEditor}>
+      <label>
+        Product Name
+        <input
+          required
+          style={inputStyle}
+          value={editingProduct.name}
+          onChange={(e) =>
+            setEditingProduct({
+              ...editingProduct,
+              name: e.target.value,
+            })
+          }
+        />
+      </label>
+
+      <label>
+        URL Slug
+        <input
+          required
+          style={inputStyle}
+          value={editingProduct.slug}
+          onChange={(e) =>
+            setEditingProduct({
+              ...editingProduct,
+              slug: e.target.value,
+            })
+          }
+        />
+      </label>
+
+      <label>
+        SKU
+        <input
+          required
+          style={inputStyle}
+          value={editingProduct.sku || ""}
+          onChange={(e) =>
+            setEditingProduct({
+              ...editingProduct,
+              sku: e.target.value,
+            })
+          }
+        />
+      </label>
+
+      <label>
+        Regular Price (USD)
+        <input
+          type="number"
+          min="0.01"
+          step="0.01"
+          required
+          style={inputStyle}
+          value={editingProduct.regular_price}
+          onChange={(e) =>
+            setEditingProduct({
+              ...editingProduct,
+              regular_price: e.target.value,
+            })
+          }
+        />
+      </label>
+
+      <label>
+        Sale Price (USD)
+        <input
+          type="number"
+          min="0"
+          step="0.01"
+          style={inputStyle}
+          value={editingProduct.sale_price ?? ""}
+          onChange={(e) =>
+            setEditingProduct({
+              ...editingProduct,
+              sale_price: e.target.value,
+            })
+          }
+        />
+      </label>
+
+      <label>
+        Category
+        <select
+          style={inputStyle}
+          value={editingProduct.category_id || ""}
+          onChange={(e) =>
+            setEditingProduct({
+              ...editingProduct,
+              category_id: e.target.value,
+            })
+          }
+        >
+          <option value="">Uncategorized</option>
+          {categories.map((c) => (
+            <option key={c.id} value={c.id}>
+              {c.name}
+            </option>
+          ))}
+        </select>
+      </label>
+
+      <label>
+        Description
+        <textarea
+          rows={5}
+          style={inputStyle}
+          value={editingProduct.description || ""}
+          onChange={(e) =>
+            setEditingProduct({
+              ...editingProduct,
+              description: e.target.value,
+            })
+          }
+        />
+      </label>
+
+      <label>
+        Product Image URL
+        <input
+          type="url"
+          style={inputStyle}
+          value={editingProduct.image_url}
+          onChange={(e) =>
+            setEditingProduct({
+              ...editingProduct,
+              image_url: e.target.value,
+            })
+          }
+        />
+      </label>
+
+      <button style={buttonStyle} disabled={busy}>
+        Save Changes
+      </button>
+
+      <button
+        type="button"
+        style={{ ...buttonStyle, background: "#777" }}
+        onClick={() => {
+          setEditingProduct(null);
+          setEditImageId(null);
+        }}
+      >
+        Cancel
+      </button>
+    </form>
+  </div>
+)}
         </div>
       )}
 
