@@ -1074,7 +1074,7 @@ export default function AdminPage() {
             {staff.map((s) => (
               <div className="admin-row" key={`${s.user_id}-${s.role}`}>
                 <div>
-                  <b>{s.role.replaceAll("_", " ")}</b>
+                  <b>{s.role.replace(/_/g, " ")}</b>
                   <small>User ID: {s.user_id}</small>
                 </div>
               </div>
