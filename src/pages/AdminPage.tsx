@@ -12,7 +12,8 @@ type Tab =
   | "categories"
   | "coupons"
   | "banners"
-  | "settings";
+  | "settings"
+  | "staff";
 
 type ProductRow = {
   id: string;
@@ -62,6 +63,16 @@ type BannerRow = {
   is_active: boolean;
 };
 
+type StaffRole =
+  | "store_manager"
+  | "product_manager"
+  | "order_manager";
+
+type StaffRow = {
+  user_id: string;
+  role: string;
+};
+
 const money = (n: number, c = "USD") =>
   new Intl.NumberFormat("en-US", {
     style: "currency",
@@ -100,6 +111,13 @@ export default function AdminPage() {
   const [categories, setCategories] = useState<CategoryRow[]>([]);
   const [coupons, setCoupons] = useState<CouponRow[]>([]);
   const [banners, setBanners] = useState<BannerRow[]>([]);
+  const [staff, setStaff] = useState<StaffRow[]>([]);
+
+  const [staffEmail, setStaffEmail] = useState("");
+  const [staffRole, setStaffRole] =
+    useState<StaffRole>("store_manager");
+
+  const isSuperAdmin = roles.includes("super_admin");
 
   const canCatalog = roles.some((r) =>
     ["super_admin", "store_manager", "product_manager"].includes(r)
@@ -127,8 +145,9 @@ export default function AdminPage() {
         { id: "coupons", label: "Coupons", show: canCatalog },
         { id: "banners", label: "Banners", show: canContent },
         { id: "settings", label: "Settings", show: canSettings },
+        { id: "staff", label: "Staff Management", show: isSuperAdmin },
       ] as { id: Tab; label: string; show: boolean }[],
-    [canCatalog, canOrders, canContent, canSettings]
+    [canCatalog, canOrders, canContent, canSettings, isSuperAdmin]
   );
 
   async function load() {
@@ -138,6 +157,7 @@ export default function AdminPage() {
     setError("");
 
     const tasks: PromiseLike<any>[] = [];
+
     if (canCatalog) {
       tasks.push(
         supabase
@@ -206,6 +226,19 @@ export default function AdminPage() {
       );
     }
 
+    if (isSuperAdmin) {
+      tasks.push(
+        supabase
+          .from("user_roles")
+          .select("user_id,role")
+          .order("user_id")
+          .then((r) => {
+            if (r.error) throw r.error;
+            setStaff(r.data ?? []);
+          })
+      );
+    }
+
     try {
       await Promise.all(tasks);
     } catch (e) {
@@ -221,7 +254,7 @@ export default function AdminPage() {
 
   useEffect(() => {
     void load();
-  }, [canCatalog, canOrders, canContent]);
+  }, [canCatalog, canOrders, canContent, isSuperAdmin]);
 
   async function run(action: () => Promise<void>) {
     setBusy(true);
@@ -464,6 +497,34 @@ export default function AdminPage() {
     form.reset();
   }
 
+  async function manageStaff(action: "grant" | "revoke") {
+    if (!supabase || !isSuperAdmin) {
+      throw new Error("Super Admin access required.");
+    }
+
+    const email = staffEmail.trim().toLowerCase();
+
+    if (!email || !email.includes("@")) {
+      throw new Error("Enter a valid staff email address.");
+    }
+
+    const { data, error } = await supabase.rpc("manage_staff_role", {
+      p_email: email,
+      p_role: staffRole,
+      p_action: action,
+    });
+
+    if (error) throw error;
+
+    setMessage(
+      typeof data === "string"
+        ? data
+        : "Staff role updated successfully."
+    );
+
+    setStaffEmail("");
+  }
+
   if (!isSupabaseConfigured || !supabase) {
     return (
       <section className="section admin-page">
@@ -553,7 +614,7 @@ export default function AdminPage() {
 
           <p className="notice">
             Staff permissions are enforced by Supabase Row Level Security.
-            Create staff roles only through a trusted administrator process.
+            Staff roles can only be managed by the Super Admin.
           </p>
         </>
       )}
@@ -912,7 +973,119 @@ export default function AdminPage() {
           </div>
         </div>
       )}
+
+      {tab === "staff" && isSuperAdmin && (
+        <div className="admin-two-col">
+          <div className="admin-panel">
+            <h2>Staff Management</h2>
+            <p className="muted">
+              Enter the email address of an existing registered user.
+            </p>
+
+            <form
+              className="admin-form"
+              onSubmit={(e) => {
+                e.preventDefault();
+                void run(() => manageStaff("grant"));
+              }}
+            >
+              <label>
+                Staff Email
+                <input
+                  type="email"
+                  value={staffEmail}
+                  onChange={(e) => setStaffEmail(e.target.value)}
+                  required
+                  placeholder="staff@example.com"
+                  style={inputStyle}
+                />
+              </label>
+
+              <label>
+                Staff Role
+                <select
+                  value={staffRole}
+                  onChange={(e) =>
+                    setStaffRole(e.target.value as StaffRole)
+                  }
+                  style={inputStyle}
+                >
+                  <option value="store_manager">Store Manager</option>
+                  <option value="product_manager">Product Manager</option>
+                  <option value="order_manager">Order Manager</option>
+                </select>
+              </label>
+
+              <button style={buttonStyle} disabled={busy}>
+                Grant Staff Role
+              </button>
+            </form>
+          </div>
+
+          <div className="admin-panel">
+            <h2>Revoke Staff Role</h2>
+            <p className="muted">
+              Enter the registered email and select the role to remove.
+            </p>
+
+            <form
+              className="admin-form"
+              onSubmit={(e) => {
+                e.preventDefault();
+                void run(() => manageStaff("revoke"));
+              }}
+            >
+              <label>
+                Staff Email
+                <input
+                  type="email"
+                  value={staffEmail}
+                  onChange={(e) => setStaffEmail(e.target.value)}
+                  required
+                  placeholder="staff@example.com"
+                  style={inputStyle}
+                />
+              </label>
+
+              <label>
+                Staff Role
+                <select
+                  value={staffRole}
+                  onChange={(e) =>
+                    setStaffRole(e.target.value as StaffRole)
+                  }
+                  style={inputStyle}
+                >
+                  <option value="store_manager">Store Manager</option>
+                  <option value="product_manager">Product Manager</option>
+                  <option value="order_manager">Order Manager</option>
+                </select>
+              </label>
+
+              <button style={buttonStyle} disabled={busy}>
+                Revoke Staff Role
+              </button>
+            </form>
+          </div>
+
+          <div className="admin-panel">
+            <h2>Assigned Staff Roles ({staff.length})</h2>
+
+            {staff.map((s) => (
+              <div className="admin-row" key={`${s.user_id}-${s.role}`}>
+                <div>
+                  <b>{s.role.replaceAll("_", " ")}</b>
+                  <small>User ID: {s.user_id}</small>
+                </div>
+              </div>
+            ))}
+
+            {staff.length === 0 && (
+              <p className="muted">No staff roles found.</p>
+            )}
+          </div>
+        </div>
+      )}
     </section>
   );
 }
-
