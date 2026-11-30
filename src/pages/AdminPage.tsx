@@ -128,6 +128,15 @@ const [editImageId, setEditImageId] = useState<string | null>(null);
   price_override: "",
   quantity: "0",
 });
+
+const [editingVariantId, setEditingVariantId] = useState<string | null>(null);
+
+const [editingVariant, setEditingVariant] = useState({
+  sku: "",
+  size: "",
+  color: "",
+  price_override: "",
+});
   const [orders, setOrders] = useState<OrderRow[]>([]);
   const [categories, setCategories] = useState<CategoryRow[]>([]);
   const [coupons, setCoupons] = useState<CouponRow[]>([]);
@@ -483,6 +492,27 @@ async function addProductVariant() {
     if (error) throw error;
   });
 }
+async function toggleVariantStatus(variant: ProductVariantRow) {
+  if (!supabase) return;
+
+  await run(async () => {
+    const { error } = await supabase
+      .from("product_variants")
+      .update({ is_active: !variant.is_active })
+      .eq("id", variant.id);
+
+    if (error) throw error;
+
+    setProductVariants((current) =>
+      current.map((item) =>
+        item.id === variant.id
+          ? { ...item, is_active: !variant.is_active }
+          : item
+      )
+    );
+  });
+}
+  
 async function openProductEditor(p: ProductRow) {
   if (!supabase) return;
 
@@ -1299,6 +1329,15 @@ if (!client || !editingProduct) return;
     disabled={busy}
   >
     Save Stock
+  </button>
+
+  <button
+    type="button"
+    onClick={() => void toggleVariantStatus(variant)}
+    disabled={busy}
+    style={{ marginLeft: "8px" }}
+  >
+    {variant.is_active ? "Deactivate" : "Activate"}
   </button>
 </td>
                     </tr>
