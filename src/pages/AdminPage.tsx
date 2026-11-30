@@ -26,6 +26,17 @@ type ProductRow = {
   created_at: string;
 };
 
+type ProductVariantRow = {
+  id: string;
+  product_id: string;
+  sku: string;
+  size: string | null;
+  color: string | null;
+  price_override: number | null;
+  is_active: boolean;
+  quantity: number;
+};
+
 type OrderRow = {
   id: string;
   order_number: string;
@@ -109,6 +120,14 @@ export default function AdminPage() {
   const [editingProduct, setEditingProduct] = useState<any>(null);
 const [editImageId, setEditImageId] = useState<string | null>(null);
   const [products, setProducts] = useState<ProductRow[]>([]);
+  const [productVariants, setProductVariants] = useState<ProductVariantRow[]>([]);
+  const [newVariant, setNewVariant] = useState({
+  sku: "",
+  size: "",
+  color: "",
+  price_override: "",
+  quantity: "0",
+});
   const [orders, setOrders] = useState<OrderRow[]>([]);
   const [categories, setCategories] = useState<CategoryRow[]>([]);
   const [coupons, setCoupons] = useState<CouponRow[]>([]);
@@ -377,7 +396,93 @@ const [editImageId, setEditImageId] = useState<string | null>(null);
 
     if (error) throw error;
   }
+async function addProductVariant() {
+  const client = supabase;
 
+  if (!client || !editingProduct) return;
+
+  await run(async () => {
+    const sku = newVariant.sku.trim().toUpperCase();
+    const size = newVariant.size.trim();
+    const color = newVariant.color.trim();
+    const price =
+      newVariant.price_override.trim() === ""
+        ? null
+        : Number(newVariant.price_override);
+    const quantity = Number(newVariant.quantity);
+
+    if (!sku) throw new Error("Variant SKU is required.");
+
+    if (!Number.isInteger(quantity) || quantity < 0) {
+      throw new Error("Enter a valid stock quantity.");
+    }
+
+    if (
+      price !== null &&
+      (!Number.isFinite(price) || price < 0)
+    ) {
+      throw new Error("Enter a valid variant price.");
+    }
+
+    const { data: variant, error: variantError } = await client
+      .from("product_variants")
+      .insert({
+        product_id: editingProduct.id,
+        sku,
+        size: size || null,
+        color: color || null,
+        price_override: price,
+        is_active: true,
+      })
+      .select("id,product_id,sku,size,color,price_override,is_active")
+      .single();
+
+    if (variantError) throw variantError;
+
+    const { error: inventoryError } = await client
+      .from("inventory")
+      .insert({
+        variant_id: variant.id,
+        quantity,
+      });
+
+    if (inventoryError) throw inventoryError;
+
+    setProductVariants((current) => [
+      ...current,
+      { ...variant, quantity },
+    ]);
+
+    setNewVariant({
+      sku: "",
+      size: "",
+      color: "",
+      price_override: "",
+      quantity: "0",
+    });
+  });
+}
+  async function updateVariantStock(variantId: string, quantity: number) {
+  if (!supabase) return;
+
+  if (!Number.isInteger(quantity) || quantity < 0) {
+    throw new Error("Stock must be a valid non-negative whole number.");
+  }
+
+  await run(async () => {
+    const { error } = await supabase
+      .from("inventory")
+      .upsert(
+        {
+          variant_id: variantId,
+          quantity,
+        },
+        { onConflict: "variant_id" }
+      );
+
+    if (error) throw error;
+  });
+}
 async function openProductEditor(p: ProductRow) {
   if (!supabase) return;
 
@@ -405,6 +510,38 @@ async function openProductEditor(p: ProductRow) {
       .maybeSingle();
 
     if (imageError) throw imageError;
+
+    const { data: variants, error: variantsError } = await supabase
+  .from("product_variants")
+  .select(`
+    id,
+    product_id,
+    sku,
+    size,
+    color,
+    price_override,
+    is_active,
+    inventory(quantity)
+  `)
+  .eq("product_id", p.id)
+  .order("created_at", { ascending: true });
+
+if (variantsError) throw variantsError;
+
+setProductVariants(
+  (variants ?? []).map((variant: any) => ({
+    id: variant.id,
+    product_id: variant.product_id,
+    sku: variant.sku,
+    size: variant.size,
+    color: variant.color,
+    price_override: variant.price_override,
+    is_active: variant.is_active,
+    quantity: Array.isArray(variant.inventory)
+  ? variant.inventory[0]?.quantity ?? 0
+  : variant.inventory?.quantity ?? 0,
+  }))
+);
 
     setEditImageId(image?.id ?? null);
 
@@ -454,7 +591,7 @@ if (!client || !editingProduct) return;
       .update({
         name: editingProduct.name.trim(),
         slug: editingProduct.slug.trim(),
-        sku: editingProduct.sku.trim().toUpperCase(),
+        sku: (editingProduct.sku ?? "").trim().toUpperCase(),
         description: editingProduct.description || "",
         regular_price: price,
         sale_price: salePrice,
@@ -850,159 +987,356 @@ if (!client || !editingProduct) return;
               </div>
             ))}
           </div>
-          {editingProduct && (
-  <div className="admin-panel" style={{ gridColumn: "1 / -1" }}>
-    <h2>Edit Product</h2>
-
-    <form className="admin-form" onSubmit={saveProductEditor}>
-      <label>
-        Product Name
-        <input
-          required
-          style={inputStyle}
-          value={editingProduct.name}
-          onChange={(e) =>
-            setEditingProduct({
-              ...editingProduct,
-              name: e.target.value,
-            })
-          }
-        />
-      </label>
-
-      <label>
-        URL Slug
-        <input
-          required
-          style={inputStyle}
-          value={editingProduct.slug}
-          onChange={(e) =>
-            setEditingProduct({
-              ...editingProduct,
-              slug: e.target.value,
-            })
-          }
-        />
-      </label>
-
-      <label>
-        SKU
-        <input
-          required
-          style={inputStyle}
-          value={editingProduct.sku || ""}
-          onChange={(e) =>
-            setEditingProduct({
-              ...editingProduct,
-              sku: e.target.value,
-            })
-          }
-        />
-      </label>
-
-      <label>
-        Regular Price (USD)
-        <input
-          type="number"
-          min="0.01"
-          step="0.01"
-          required
-          style={inputStyle}
-          value={editingProduct.regular_price}
-          onChange={(e) =>
-            setEditingProduct({
-              ...editingProduct,
-              regular_price: e.target.value,
-            })
-          }
-        />
-      </label>
-
-      <label>
-        Sale Price (USD)
-        <input
-          type="number"
-          min="0"
-          step="0.01"
-          style={inputStyle}
-          value={editingProduct.sale_price ?? ""}
-          onChange={(e) =>
-            setEditingProduct({
-              ...editingProduct,
-              sale_price: e.target.value,
-            })
-          }
-        />
-      </label>
-
-      <label>
-        Category
-        <select
-          style={inputStyle}
-          value={editingProduct.category_id || ""}
-          onChange={(e) =>
-            setEditingProduct({
-              ...editingProduct,
-              category_id: e.target.value,
-            })
-          }
-        >
-          <option value="">Uncategorized</option>
-          {categories.map((c) => (
-            <option key={c.id} value={c.id}>
-              {c.name}
-            </option>
-          ))}
-        </select>
-      </label>
-
-      <label>
-        Description
-        <textarea
-          rows={5}
-          style={inputStyle}
-          value={editingProduct.description || ""}
-          onChange={(e) =>
-            setEditingProduct({
-              ...editingProduct,
-              description: e.target.value,
-            })
-          }
-        />
-      </label>
-
-      <label>
-        Product Image URL
-        <input
-          type="url"
-          style={inputStyle}
-          value={editingProduct.image_url}
-          onChange={(e) =>
-            setEditingProduct({
-              ...editingProduct,
-              image_url: e.target.value,
-            })
-          }
-        />
-      </label>
-
-      <button style={buttonStyle} disabled={busy}>
-        Save Changes
-      </button>
-
-      <button
-        type="button"
-        style={{ ...buttonStyle, background: "#777" }}
-        onClick={() => {
-          setEditingProduct(null);
-          setEditImageId(null);
+          
+{editingProduct && (
+  <div
+    className="admin-product-editor"
+    style={{
+      position: "fixed",
+      inset: 0,
+      zIndex: 9999,
+      background: "#fff",
+      color: "#222",
+      overflowY: "auto",
+      padding: "24px",
+    }}
+  >
+    <div
+      style={{
+        maxWidth: "1100px",
+        margin: "0 auto",
+      }}
+    >
+      <div
+        style={{
+          display: "flex",
+          justifyContent: "space-between",
+          alignItems: "center",
+          gap: "16px",
+          marginBottom: "24px",
         }}
       >
-        Cancel
-      </button>
-    </form>
+        <div>
+          <h2>Edit Product</h2>
+          <p>Manage product information, images and variants.</p>
+        </div>
+
+        <button
+          type="button"
+          onClick={() => {
+            setEditingProduct(null);
+            setEditImageId(null);
+            setProductVariants([]);
+          }}
+        >
+          Cancel
+        </button>
+      </div>
+
+      <form className="admin-form" onSubmit={saveProductEditor}>
+        <div className="admin-panel">
+          <h3>Product Information</h3>
+
+          <label>Product Name</label>
+          <input
+            value={editingProduct.name ?? ""}
+            onChange={(e) =>
+              setEditingProduct({
+                ...editingProduct,
+                name: e.target.value,
+              })
+            }
+            required
+          />
+
+          <label>URL Slug</label>
+          <input
+            value={editingProduct.slug ?? ""}
+            onChange={(e) =>
+              setEditingProduct({
+                ...editingProduct,
+                slug: e.target.value,
+              })
+            }
+            required
+          />
+
+          <label>Product SKU</label>
+          <input
+            value={editingProduct.sku ?? ""}
+            onChange={(e) =>
+              setEditingProduct({
+                ...editingProduct,
+                sku: e.target.value,
+              })
+            }
+          />
+
+          <label>Regular Price</label>
+          <input
+            type="number"
+            min="0"
+            step="0.01"
+            value={editingProduct.regular_price ?? ""}
+            onChange={(e) =>
+              setEditingProduct({
+                ...editingProduct,
+                regular_price: e.target.value,
+              })
+            }
+            required
+          />
+
+          <label>Sale Price</label>
+          <input
+            type="number"
+            min="0"
+            step="0.01"
+            value={editingProduct.sale_price ?? ""}
+            onChange={(e) =>
+              setEditingProduct({
+                ...editingProduct,
+                sale_price: e.target.value,
+              })
+            }
+          />
+
+          <label>Category</label>
+<select
+  value={editingProduct.category_id ?? ""}
+  onChange={(e) =>
+    setEditingProduct({
+      ...editingProduct,
+      category_id: e.target.value,
+    })
+  }
+>
+  <option value="">Uncategorized</option>
+  {categories.map((category) => (
+    <option key={category.id} value={category.id}>
+      {category.name}
+    </option>
+  ))}
+</select>
+
+          <label>Description</label>
+          <textarea
+            value={editingProduct.description ?? ""}
+            onChange={(e) =>
+              setEditingProduct({
+                ...editingProduct,
+                description: e.target.value,
+              })
+            }
+          />
+        </div>
+
+        <div className="admin-panel">
+          <h3>Product Images</h3>
+
+          <label>Product Image URL</label>
+          <input
+            value={editingProduct.image_url ?? ""}
+            onChange={(e) =>
+              setEditingProduct({
+                ...editingProduct,
+                image_url: e.target.value,
+              })
+            }
+            placeholder="https://example.com/image.jpg"
+          />
+
+          {editingProduct.image_url && (
+            <img
+              src={editingProduct.image_url}
+              alt={editingProduct.name}
+              style={{
+                width: "140px",
+                height: "140px",
+                objectFit: "cover",
+                marginTop: "12px",
+                borderRadius: "8px",
+              }}
+            />
+          )}
+        </div>
+
+        <div className="admin-panel">
+          <h3>Variant Management</h3>
+
+          <p>Add product sizes, colors, SKU and variant prices.</p>
+
+          <label>Variant SKU</label>
+          <input
+            value={newVariant.sku}
+            onChange={(e) =>
+              setNewVariant({
+                ...newVariant,
+                sku: e.target.value,
+              })
+            }
+            placeholder="Example: SHIRT-BLK-M"
+          />
+
+          <label>Size</label>
+          <input
+            value={newVariant.size}
+            onChange={(e) =>
+              setNewVariant({
+                ...newVariant,
+                size: e.target.value,
+              })
+            }
+            placeholder="S, M, L, XL, XXL"
+          />
+
+          <label>Color</label>
+          <input
+            value={newVariant.color}
+            onChange={(e) =>
+              setNewVariant({
+                ...newVariant,
+                color: e.target.value,
+              })
+            }
+            placeholder="Black, White, Blue"
+          />
+
+          <label>Variant Price (Optional)</label>
+          <input
+            type="number"
+            min="0"
+            step="0.01"
+            value={newVariant.price_override}
+            onChange={(e) =>
+              setNewVariant({
+                ...newVariant,
+                price_override: e.target.value,
+              })
+            }
+            placeholder="Leave empty to use product price"
+          />
+
+          <label>Stock Quantity</label>
+          <input
+            type="number"
+            min="0"
+            step="1"
+            value={newVariant.quantity}
+            onChange={(e) =>
+              setNewVariant({
+                ...newVariant,
+                quantity: e.target.value,
+              })
+            }
+          />
+
+          <button
+            type="button"
+            onClick={() => void addProductVariant()}
+            disabled={busy}
+          >
+            Add Variant
+          </button>
+
+          <h3 style={{ marginTop: "24px" }}>
+            Existing Variants & Inventory
+          </h3>
+
+          {productVariants.length === 0 ? (
+            <p>No variants added yet.</p>
+          ) : (
+            <div style={{ overflowX: "auto" }}>
+              <table>
+                <thead>
+                  <tr>
+                    <th>SKU</th>
+                    <th>Size</th>
+                    <th>Color</th>
+                    <th>Price</th>
+                    <th>Stock</th>
+                    <th>Status</th>
+                    <th>Action</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {productVariants.map((variant) => (
+                    <tr key={variant.id}>
+                      <td>{variant.sku}</td>
+                      <td>{variant.size || "—"}</td>
+                      <td>{variant.color || "—"}</td>
+                      <td>
+                        {variant.price_override ?? "Product price"}
+                      </td>
+                      <td>
+  <input
+    type="number"
+    min="0"
+    step="1"
+    value={variant.quantity}
+    onChange={(e) => {
+      const quantity = Number(e.target.value);
+      setProductVariants((current) =>
+        current.map((item) =>
+          item.id === variant.id
+            ? { ...item, quantity }
+            : item
+        )
+      );
+    }}
+    style={{ width: "80px", padding: "6px" }}
+  />
+</td>
+                      <td>
+                        {variant.is_active ? "Active" : "Inactive"}
+                      </td>
+                      <td>
+  <button
+    type="button"
+    onClick={() =>
+      void updateVariantStock(variant.id, variant.quantity)
+    }
+    disabled={busy}
+  >
+    Save Stock
+  </button>
+</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+
+        <div
+          style={{
+            display: "flex",
+            gap: "12px",
+            flexWrap: "wrap",
+            marginTop: "20px",
+          }}
+        >
+          <button type="submit" disabled={busy}>
+            Save Changes
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              setEditingProduct(null);
+              setEditImageId(null);
+              setProductVariants([]);
+            }}
+          >
+            Cancel
+          </button>
+        </div>
+      </form>
+    </div>
   </div>
 )}
+
         </div>
       )}
 
@@ -1367,3 +1701,4 @@ if (!client || !editingProduct) return;
     </section>
   );
 }
+ 
