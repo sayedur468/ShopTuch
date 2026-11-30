@@ -471,15 +471,17 @@ async function addProductVariant() {
     });
   });
 }
-  async function updateVariantStock(variantId: string, quantity: number) {
-  if (!supabase) return;
+  
+async function updateVariantStock(variantId: string, quantity: number) {
+  const client = supabase;
+  if (!client) return;
 
   if (!Number.isInteger(quantity) || quantity < 0) {
     throw new Error("Stock must be a valid non-negative whole number.");
   }
 
   await run(async () => {
-    const { error } = await supabase
+    const { error } = await client
       .from("inventory")
       .upsert(
         {
@@ -492,11 +494,13 @@ async function addProductVariant() {
     if (error) throw error;
   });
 }
+
 async function toggleVariantStatus(variant: ProductVariantRow) {
-  if (!supabase) return;
+  const client = supabase;
+  if (!client) return;
 
   await run(async () => {
-    const { error } = await supabase
+    const { error } = await client
       .from("product_variants")
       .update({ is_active: !variant.is_active })
       .eq("id", variant.id);
@@ -512,6 +516,80 @@ async function toggleVariantStatus(variant: ProductVariantRow) {
     );
   });
 }
+
+function startEditingVariant(variant: ProductVariantRow) {
+  setEditingVariantId(variant.id);
+  setEditingVariant({
+    sku: variant.sku,
+    size: variant.size ?? "",
+    color: variant.color ?? "",
+    price_override:
+      variant.price_override === null
+        ? ""
+        : String(variant.price_override),
+  });
+}
+
+async function saveVariantEdit() {
+  const client = supabase;
+  if (!client || !editingVariantId) return;
+
+  await run(async () => {
+    const sku = editingVariant.sku.trim().toUpperCase();
+    const size = editingVariant.size.trim();
+    const color = editingVariant.color.trim();
+    const price =
+      editingVariant.price_override.trim() === ""
+        ? null
+        : Number(editingVariant.price_override);
+
+    if (!sku) {
+      throw new Error("Variant SKU is required.");
+    }
+
+    if (
+      price !== null &&
+      (!Number.isFinite(price) || price < 0)
+    ) {
+      throw new Error("Enter a valid variant price.");
+    }
+
+    const { error } = await client
+      .from("product_variants")
+      .update({
+        sku,
+        size: size || null,
+        color: color || null,
+        price_override: price,
+      })
+      .eq("id", editingVariantId);
+
+    if (error) throw error;
+
+    setProductVariants((current) =>
+      current.map((item) =>
+        item.id === editingVariantId
+          ? {
+              ...item,
+              sku,
+              size: size || null,
+              color: color || null,
+              price_override: price,
+            }
+          : item
+      )
+    );
+
+    setEditingVariantId(null);
+    setEditingVariant({
+      sku: "",
+      size: "",
+      color: "",
+      price_override: "",
+    });
+  });
+}
+
   
 async function openProductEditor(p: ProductRow) {
   if (!supabase) return;
@@ -1277,6 +1355,89 @@ if (!client || !editingProduct) return;
             <p>No variants added yet.</p>
           ) : (
             <div style={{ overflowX: "auto" }}>
+              
+{editingVariantId && (
+  <div style={{
+    border: "1px solid #ccc",
+    padding: "16px",
+    borderRadius: "8px",
+    marginBottom: "16px"
+  }}>
+    <h3>Edit Variant</h3>
+
+    <input
+      placeholder="Variant SKU"
+      value={editingVariant.sku}
+      onChange={(e) =>
+        setEditingVariant((current) => ({
+          ...current,
+          sku: e.target.value,
+        }))
+      }
+    />
+
+    <input
+      placeholder="Size"
+      value={editingVariant.size}
+      onChange={(e) =>
+        setEditingVariant((current) => ({
+          ...current,
+          size: e.target.value,
+        }))
+      }
+    />
+
+    <input
+      placeholder="Color"
+      value={editingVariant.color}
+      onChange={(e) =>
+        setEditingVariant((current) => ({
+          ...current,
+          color: e.target.value,
+        }))
+      }
+    />
+
+    <input
+      type="number"
+      min="0"
+      step="0.01"
+      placeholder="Price Override (optional)"
+      value={editingVariant.price_override}
+      onChange={(e) =>
+        setEditingVariant((current) => ({
+          ...current,
+          price_override: e.target.value,
+        }))
+      }
+    />
+
+    <button
+      type="button"
+      onClick={() => void saveVariantEdit()}
+      disabled={busy}
+    >
+      Save Variant
+    </button>
+
+    <button
+      type="button"
+      onClick={() => {
+        setEditingVariantId(null);
+        setEditingVariant({
+          sku: "",
+          size: "",
+          color: "",
+          price_override: "",
+        });
+      }}
+      disabled={busy}
+    >
+      Cancel Edit
+    </button>
+  </div>
+)}
+
               <table>
                 <thead>
                   <tr>
@@ -1320,13 +1481,23 @@ if (!client || !editingProduct) return;
                       <td>
                         {variant.is_active ? "Active" : "Inactive"}
                       </td>
-                      <td>
+                      
+<td>
+  <button
+    type="button"
+    onClick={() => startEditingVariant(variant)}
+    disabled={busy}
+  >
+    Edit
+  </button>
+
   <button
     type="button"
     onClick={() =>
       void updateVariantStock(variant.id, variant.quantity)
     }
     disabled={busy}
+    style={{ marginLeft: "8px" }}
   >
     Save Stock
   </button>
@@ -1340,6 +1511,7 @@ if (!client || !editingProduct) return;
     {variant.is_active ? "Deactivate" : "Activate"}
   </button>
 </td>
+
                     </tr>
                   ))}
                 </tbody>
