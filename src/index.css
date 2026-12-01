@@ -441,3 +441,174 @@
 .password-toggle:hover {
   color: #111;
 }
+
+/* ShopTuch Responsive Variant Management */
+
+.variant-list-wrap {
+  width: 100%;
+  min-width: 0;
+}
+
+.variant-desktop-table {
+  width: 100%;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+}
+
+.variant-desktop-table table {
+  width: 100%;
+  min-width: 850px;
+  border-collapse: collapse;
+  table-layout: auto;
+}
+
+.variant-desktop-table th,
+.variant-desktop-table td {
+  padding: 12px 10px;
+  border-bottom: 1px solid #e8e6e2;
+  text-align: left;
+  white-space: nowrap;
+  font-size: 12px;
+}
+
+.variant-desktop-table .variant-sku {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  min-width: 130px;
+}
+
+.variant-desktop-table td input {
+  width: 85px;
+  padding: 8px;
+  border: 1px solid #ddd;
+}
+
+.variant-actions {
+  white-space: nowrap;
+}
+
+.variant-actions button,
+.variant-mobile-actions button {
+  margin: 3px;
+  padding: 9px 11px;
+  border: 1px solid #ddd;
+  background: #fff;
+  color: #171717;
+  cursor: pointer;
+  font-size: 11px;
+}
+
+.variant-mobile-list {
+  display: none;
+}
+
+.variant-edit-box {
+  display: grid;
+  gap: 12px;
+  padding: 16px;
+  margin-bottom: 18px;
+  border: 1px solid #ddd;
+  border-radius: 8px;
+}
+
+.variant-edit-box input {
+  width: 100%;
+  min-width: 0;
+  padding: 12px;
+  border: 1px solid #ddd;
+}
+
+@media (max-width: 760px) {
+  .variant-desktop-table {
+    display: none;
+  }
+
+  .variant-mobile-list {
+    display: grid;
+    gap: 14px;
+  }
+
+  .variant-mobile-card {
+    min-width: 0;
+    padding: 16px;
+    border: 1px solid #e5e2dc;
+    background: #fff;
+    border-radius: 8px;
+  }
+
+  .variant-mobile-heading {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    gap: 12px;
+    padding-bottom: 12px;
+    border-bottom: 1px solid #eee;
+  }
+
+  .variant-mobile-heading strong {
+    min-width: 0;
+    overflow-wrap: anywhere;
+    font-size: 13px;
+  }
+
+  .variant-mobile-heading span {
+    flex-shrink: 0;
+    font-size: 11px;
+  }
+
+  .variant-mobile-heading .active {
+    color: #28733d;
+  }
+
+  .variant-mobile-heading .inactive {
+    color: #a33;
+  }
+
+  .variant-mobile-details {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 10px;
+    padding: 14px 0;
+  }
+
+  .variant-mobile-details > div {
+    min-width: 0;
+    display: grid;
+    gap: 6px;
+  }
+
+  .variant-mobile-details small {
+    color: #888;
+    font-size: 10px;
+  }
+
+  .variant-mobile-details strong {
+    font-size: 12px;
+    overflow-wrap: anywhere;
+  }
+
+  .variant-stock-field {
+    display: grid;
+    gap: 7px;
+    font-size: 12px;
+    color: #555;
+  }
+
+  .variant-stock-field input {
+    width: 100%;
+    min-height: 42px;
+    padding: 10px;
+    border: 1px solid #ddd;
+  }
+
+  .variant-mobile-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin-top: 12px;
+  }
+
+  .variant-mobile-actions button {
+    flex: 1 1 auto;
+    min-height: 40px;
+  }
