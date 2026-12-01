@@ -1347,179 +1347,247 @@ if (!client || !editingProduct) return;
             Add Variant
           </button>
 
-          <h3 style={{ marginTop: "24px" }}>
-            Existing Variants & Inventory
-          </h3>
+          
+<h3 style={{ marginTop: "24px" }}>
+  Existing Variants & Inventory
+</h3>
 
-          {productVariants.length === 0 ? (
-            <p>No variants added yet.</p>
-          ) : (
-            <div style={{ overflowX: "auto" }}>
-              
-{editingVariantId && (
-  <div style={{
-    border: "1px solid #ccc",
-    padding: "16px",
-    borderRadius: "8px",
-    marginBottom: "16px"
-  }}>
-    <h3>Edit Variant</h3>
+{productVariants.length === 0 ? (
+  <p>No variants added yet.</p>
+) : (
+  <div className="variant-list-wrap">
+    {editingVariantId && (
+      <div className="variant-edit-box">
+        <h3>Edit Variant</h3>
 
-    <input
-      placeholder="Variant SKU"
-      value={editingVariant.sku}
-      onChange={(e) =>
-        setEditingVariant((current) => ({
-          ...current,
-          sku: e.target.value,
-        }))
-      }
-    />
+        <input
+          placeholder="Variant SKU"
+          value={editingVariant.sku}
+          onChange={(e) =>
+            setEditingVariant((current) => ({
+              ...current,
+              sku: e.target.value,
+            }))
+          }
+        />
 
-    <input
-      placeholder="Size"
-      value={editingVariant.size}
-      onChange={(e) =>
-        setEditingVariant((current) => ({
-          ...current,
-          size: e.target.value,
-        }))
-      }
-    />
+        <input
+          placeholder="Size"
+          value={editingVariant.size}
+          onChange={(e) =>
+            setEditingVariant((current) => ({
+              ...current,
+              size: e.target.value,
+            }))
+          }
+        />
 
-    <input
-      placeholder="Color"
-      value={editingVariant.color}
-      onChange={(e) =>
-        setEditingVariant((current) => ({
-          ...current,
-          color: e.target.value,
-        }))
-      }
-    />
+        <input
+          placeholder="Color"
+          value={editingVariant.color}
+          onChange={(e) =>
+            setEditingVariant((current) => ({
+              ...current,
+              color: e.target.value,
+            }))
+          }
+        />
 
-    <input
-      type="number"
-      min="0"
-      step="0.01"
-      placeholder="Price Override (optional)"
-      value={editingVariant.price_override}
-      onChange={(e) =>
-        setEditingVariant((current) => ({
-          ...current,
-          price_override: e.target.value,
-        }))
-      }
-    />
+        <input
+          type="number"
+          min="0"
+          step="0.01"
+          placeholder="Price Override (optional)"
+          value={editingVariant.price_override}
+          onChange={(e) =>
+            setEditingVariant((current) => ({
+              ...current,
+              price_override: e.target.value,
+            }))
+          }
+        />
 
-    <button
-      type="button"
-      onClick={() => void saveVariantEdit()}
-      disabled={busy}
-    >
-      Save Variant
-    </button>
+        <button
+          type="button"
+          onClick={() => void saveVariantEdit()}
+          disabled={busy}
+        >
+          Save Variant
+        </button>
 
-    <button
-      type="button"
-      onClick={() => {
-        setEditingVariantId(null);
-        setEditingVariant({
-          sku: "",
-          size: "",
-          color: "",
-          price_override: "",
-        });
-      }}
-      disabled={busy}
-    >
-      Cancel Edit
-    </button>
+        <button
+          type="button"
+          onClick={() => {
+            setEditingVariantId(null);
+            setEditingVariant({
+              sku: "",
+              size: "",
+              color: "",
+              price_override: "",
+            });
+          }}
+          disabled={busy}
+        >
+          Cancel Edit
+        </button>
+      </div>
+    )}
+
+    {/* Desktop and Tablet Table */}
+    <div className="variant-desktop-table">
+      <table>
+        <thead>
+          <tr>
+            <th>SKU</th>
+            <th>Size</th>
+            <th>Color</th>
+            <th>Price</th>
+            <th>Stock</th>
+            <th>Status</th>
+            <th>Action</th>
+          </tr>
+        </thead>
+
+        <tbody>
+          {productVariants.map((variant) => (
+            <tr key={variant.id}>
+              <td className="variant-sku">{variant.sku}</td>
+              <td>{variant.size || "—"}</td>
+              <td>{variant.color || "—"}</td>
+              <td>{variant.price_override ?? "Product price"}</td>
+              <td>
+                <input
+                  type="number"
+                  min="0"
+                  step="1"
+                  value={variant.quantity}
+                  onChange={(e) => {
+                    const quantity = Number(e.target.value);
+                    setProductVariants((current) =>
+                      current.map((item) =>
+                        item.id === variant.id
+                          ? { ...item, quantity }
+                          : item
+                      )
+                    );
+                  }}
+                />
+              </td>
+              <td>
+                {variant.is_active ? "Active" : "Inactive"}
+              </td>
+              <td className="variant-actions">
+                <button
+                  type="button"
+                  onClick={() => startEditingVariant(variant)}
+                  disabled={busy}
+                >
+                  Edit
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() =>
+                    void updateVariantStock(variant.id, variant.quantity)
+                  }
+                  disabled={busy}
+                >
+                  Save Stock
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => void toggleVariantStatus(variant)}
+                  disabled={busy}
+                >
+                  {variant.is_active ? "Deactivate" : "Activate"}
+                </button>
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+
+    {/* Mobile Variant Cards */}
+    <div className="variant-mobile-list">
+      {productVariants.map((variant) => (
+        <div className="variant-mobile-card" key={variant.id}>
+          <div className="variant-mobile-heading">
+            <strong>{variant.sku}</strong>
+            <span className={variant.is_active ? "active" : "inactive"}>
+              {variant.is_active ? "Active" : "Inactive"}
+            </span>
+          </div>
+
+          <div className="variant-mobile-details">
+            <div>
+              <small>Size</small>
+              <strong>{variant.size || "—"}</strong>
+            </div>
+            <div>
+              <small>Color</small>
+              <strong>{variant.color || "—"}</strong>
+            </div>
+            <div>
+              <small>Price</small>
+              <strong>{variant.price_override ?? "Product price"}</strong>
+            </div>
+          </div>
+
+          <label className="variant-stock-field">
+            Stock Quantity
+            <input
+              type="number"
+              min="0"
+              step="1"
+              value={variant.quantity}
+              onChange={(e) => {
+                const quantity = Number(e.target.value);
+                setProductVariants((current) =>
+                  current.map((item) =>
+                    item.id === variant.id
+                      ? { ...item, quantity }
+                      : item
+                  )
+                );
+              }}
+            />
+          </label>
+
+          <div className="variant-mobile-actions">
+            <button
+              type="button"
+              onClick={() => startEditingVariant(variant)}
+              disabled={busy}
+            >
+              Edit
+            </button>
+
+            <button
+              type="button"
+              onClick={() =>
+                void updateVariantStock(variant.id, variant.quantity)
+              }
+              disabled={busy}
+            >
+              Save Stock
+            </button>
+
+            <button
+              type="button"
+              onClick={() => void toggleVariantStatus(variant)}
+              disabled={busy}
+            >
+              {variant.is_active ? "Deactivate" : "Activate"}
+            </button>
+          </div>
+        </div>
+      ))}
+    </div>
   </div>
 )}
-
-              <table>
-                <thead>
-                  <tr>
-                    <th>SKU</th>
-                    <th>Size</th>
-                    <th>Color</th>
-                    <th>Price</th>
-                    <th>Stock</th>
-                    <th>Status</th>
-                    <th>Action</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {productVariants.map((variant) => (
-                    <tr key={variant.id}>
-                      <td>{variant.sku}</td>
-                      <td>{variant.size || "—"}</td>
-                      <td>{variant.color || "—"}</td>
-                      <td>
-                        {variant.price_override ?? "Product price"}
-                      </td>
-                      <td>
-  <input
-    type="number"
-    min="0"
-    step="1"
-    value={variant.quantity}
-    onChange={(e) => {
-      const quantity = Number(e.target.value);
-      setProductVariants((current) =>
-        current.map((item) =>
-          item.id === variant.id
-            ? { ...item, quantity }
-            : item
-        )
-      );
-    }}
-    style={{ width: "80px", padding: "6px" }}
-  />
-</td>
-                      <td>
-                        {variant.is_active ? "Active" : "Inactive"}
-                      </td>
-                      
-<td>
-  <button
-    type="button"
-    onClick={() => startEditingVariant(variant)}
-    disabled={busy}
-  >
-    Edit
-  </button>
-
-  <button
-    type="button"
-    onClick={() =>
-      void updateVariantStock(variant.id, variant.quantity)
-    }
-    disabled={busy}
-    style={{ marginLeft: "8px" }}
-  >
-    Save Stock
-  </button>
-
-  <button
-    type="button"
-    onClick={() => void toggleVariantStatus(variant)}
-    disabled={busy}
-    style={{ marginLeft: "8px" }}
-  >
-    {variant.is_active ? "Deactivate" : "Activate"}
-  </button>
-</td>
-
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )}
-        </div>
-
+</div>
         <div
           style={{
             display: "flex",
