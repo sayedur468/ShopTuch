@@ -1,3090 +1,400 @@
-
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import type { CSSProperties, FormEvent } from "react";
 import { Link } from "react-router-dom";
 import { isSupabaseConfigured, supabase } from "../lib/supabase";
 import { useAuthStore } from "../stores/authStore";
 
-type Tab =
-  | "overview"
-  | "products"
-  | "orders"
-  | "categories"
-  | "coupons"
-  | "banners"
-  | "settings"
-  | "staff";
-
-type ProductStatus = "draft" | "active" | "archived";
-
-type ProductRow = {
-  id: string;
-  name: string;
-  slug: string;
-  sku: string | null;
-  regular_price: number;
-  sale_price: number | null;
-  is_active: boolean;
-  created_at: string;
+type Tab = "overview" | "products" | "orders" | "categories" | "coupons" | "banners" | "settings" | "staff";
+type Role = "super_admin" | "store_manager" | "product_manager" | "order_manager";
+type Product = {
+  id: string; name: string; slug: string; sku: string | null; description: string;
+  regular_price: number; sale_price: number | null; category_id: string | null;
+  specs: Record<string, unknown>; is_active: boolean; is_featured: boolean;
+  is_best_seller: boolean; is_new: boolean; is_trending: boolean; created_at: string;
 };
-
-type ProductImageRow = {
-  id: string;
-  product_id: string;
-  url: string;
-  alt: string | null;
-  sort_order: number;
-  media_type: "image" | "video";
-  storage_path: string | null;
+type Category = { id: string; name: string; slug: string; description: string | null; image_url: string | null; parent_id: string | null; sort_order: number; is_active: boolean };
+type ProductImage = { id: string; product_id: string; url: string; alt: string; sort_order: number };
+type Variant = { id: string; product_id: string; sku: string; size: string | null; color: string | null; price_override: number | null; is_active: boolean; quantity: number };
+type Order = { id: string; order_number: string; status: string; payment_status: string; payment_method: string; grand_total: number; currency: string; guest_email: string | null; created_at: string };
+type Coupon = { id: string; code: string; type: "percent" | "fixed"; value: number; min_subtotal: number | null; max_uses: number | null; used_count: number; expires_at: string | null; is_active: boolean };
+type Banner = { id: string; image_url: string; alt: string; link_url: string | null; sort_order: number; is_active: boolean };
+type ProductForm = {
+  name: string; slug: string; sku: string; description: string; regular_price: string; sale_price: string;
+  category_id: string; vendor: string; product_type: string; tags: string; seo_title: string; seo_description: string;
+  barcode: string; cost_per_item: string; track_quantity: boolean; is_active: boolean;
+  is_featured: boolean; is_best_seller: boolean; is_new: boolean; is_trending: boolean;
 };
-
-type ProductVariantRow = {
-  id: string;
-  product_id: string;
-  sku: string;
-  size: string | null;
-  color: string | null;
-  price_override: number | null;
-  is_active: boolean;
-  quantity: number;
+type VariantForm = { sku: string; size: string; color: string; price_override: string; quantity: string };
+const emptyProduct: ProductForm = {
+  name: "", slug: "", sku: "", description: "", regular_price: "", sale_price: "", category_id: "",
+  vendor: "", product_type: "", tags: "", seo_title: "", seo_description: "", barcode: "",
+  cost_per_item: "", track_quantity: true, is_active: false, is_featured: false,
+  is_best_seller: false, is_new: false, is_trending: false,
 };
-
-type ProductDraft = {
-  id?: string;
-  name: string;
-  slug: string;
-  sku: string;
-  description: string;
-  regular_price: string;
-  sale_price: string;
-  cost_per_item: string;
-  category_id: string;
-  vendor: string;
-  product_type: string;
-  tags: string[];
-  seo_title: string;
-  seo_description: string;
-  status: ProductStatus;
-  image_url: string;
-  barcode: string;
-  track_quantity: boolean;
+const emptyVariant: VariantForm = { sku: "", size: "One Size", color: "Default", price_override: "", quantity: "0" };
+const input: CSSProperties = { width: "100%", boxSizing: "border-box", padding: "11px 12px", border: "1px solid #d7d7d7", borderRadius: 6, background: "#fff", color: "#171717", font: "inherit", marginTop: 5 };
+const button: CSSProperties = { border: 0, borderRadius: 6, padding: "10px 14px", background: "#171717", color: "#fff", cursor: "pointer", font: "inherit", fontSize: 13 };
+const secondary: CSSProperties = { ...button, background: "#eee", color: "#171717" };
+const panel: CSSProperties = { background: "#fff", border: "1px solid #e8e8e8", borderRadius: 10, padding: 16, marginBottom: 16 };
+const label: CSSProperties = { display: "block", fontSize: 13, fontWeight: 600, marginBottom: 12 };
+const money = (value: number, currency = "USD") => {
+  try { return new Intl.NumberFormat("en-US", { style: "currency", currency: currency || "USD" }).format(Number(value || 0)); }
+  catch { return `${currency} ${Number(value || 0).toFixed(2)}`; }
 };
+const slugify = (value: string) => value.toLowerCase().trim().replace(/[^a-z0-9]+/g, "-").replace(/(^-|-$)/g, "") || `product-${Date.now()}`;
+const makeSku = (base: string, index = 0) => `${(base || "SHOP").toUpperCase().replace(/[^A-Z0-9]+/g, "-").slice(0, 18)}-${Date.now().toString(36).toUpperCase()}-${index}`;
 
-type OrderRow = {
-  id: string;
-  order_number: string;
-  status: string;
-  payment_status: string;
-  payment_method: string;
-  grand_total: number;
-  currency: string;
-  guest_email: string | null;
-  created_at: string;
-};
-
-type CategoryRow = {
-  id: string;
-  name: string;
-  slug: string;
-  is_active: boolean;
-};
-
-type CouponRow = {
-  id: string;
-  code: string;
-  type: string;
-  value: number;
-  is_active: boolean;
-  expires_at: string | null;
-};
-
-type BannerRow = {
-  id: string;
-  image_url: string;
-  alt: string;
-  link_url: string | null;
-  sort_order: number;
-  is_active: boolean;
-};
-
-type StaffRole =
-  | "store_manager"
-  | "product_manager"
-  | "order_manager";
-
-type StaffRow = {
-  user_id: string;
-  role: string;
-};
-
-const emptyProduct: ProductDraft = {
-  name: "",
-  slug: "",
-  sku: "",
-  description: "",
-  regular_price: "",
-  sale_price: "",
-  cost_per_item: "",
-  category_id: "",
-  vendor: "",
-  product_type: "",
-  tags: [],
-  seo_title: "",
-  seo_description: "",
-  status: "draft",
-  image_url: "",
-  barcode: "",
-  track_quantity: true,
-};
-
-const money = (n: number, c = "USD") =>
-  new Intl.NumberFormat("en-US", {
-    style: "currency",
-    currency: c,
-  }).format(Number(n || 0));
-
-const inputStyle: CSSProperties = {
-  width: "100%",
-  padding: "12px",
-  border: "1px solid #ddd",
-  background: "white",
-  font: "inherit",
-  marginTop: 6,
-};
-
-const buttonStyle: CSSProperties = {
-  padding: "11px 16px",
-  background: "#171717",
-  color: "white",
-  border: 0,
-  cursor: "pointer",
-  fontSize: 12,
-  letterSpacing: ".05em",
-};
+function Field({ title, value, onChange, type = "text", placeholder = "" }: { title: string; value: string; onChange: (value: string) => void; type?: string; placeholder?: string }) {
+  return <label style={label}>{title}<input style={input} type={type} value={value} placeholder={placeholder} onChange={(e) => onChange(e.target.value)} /></label>;
+}
+function Check({ title, checked, onChange }: { title: string; checked: boolean; onChange: (value: boolean) => void }) {
+  return <label style={{ display: "inline-flex", alignItems: "center", gap: 7, margin: "5px 14px 5px 0", fontSize: 13 }}><input type="checkbox" checked={checked} onChange={(e) => onChange(e.target.checked)} />{title}</label>;
+}
+function Notice({ children, danger = false }: { children: string; danger?: boolean }) {
+  return <div role="status" style={{ padding: 12, borderRadius: 7, marginBottom: 12, background: danger ? "#fff0f0" : "#edf8ef", color: danger ? "#a11" : "#176b2c", fontSize: 13 }}>{children}</div>;
+}
 
 export default function AdminPage() {
-  const roles = useAuthStore((s) => s.roles);
-
+  const roles = useAuthStore((state) => state.roles) as Role[];
+  const db = useCallback(() => {
+    if (!supabase) throw new Error("Supabase is not configured. Add your Supabase URL and anon key first.");
+    return supabase;
+  }, []);
+  const isSuper = roles.includes("super_admin");
+  const canCatalog = roles.some((role) => ["super_admin", "store_manager", "product_manager"].includes(role));
+  const canOrders = roles.some((role) => ["super_admin", "store_manager", "order_manager"].includes(role));
+  const canContent = canCatalog;
+  const canSettings = roles.some((role) => ["super_admin", "store_manager"].includes(role));
   const [tab, setTab] = useState<Tab>("overview");
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
+  const [products, setProducts] = useState<Product[]>([]);
+  const [orders, setOrders] = useState<Order[]>([]);
+  const [categories, setCategories] = useState<Category[]>([]);
+  const [coupons, setCoupons] = useState<Coupon[]>([]);
+  const [banners, setBanners] = useState<Banner[]>([]);
+  const [staff, setStaff] = useState<{ user_id: string; role: Role }[]>([]);
+  const [productForm, setProductForm] = useState<ProductForm>(emptyProduct);
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [images, setImages] = useState<ProductImage[]>([]);
+  const [imageUrl, setImageUrl] = useState("");
+  const [variants, setVariants] = useState<Variant[]>([]);
+  const [variantForm, setVariantForm] = useState<VariantForm>(emptyVariant);
+  const [newCategory, setNewCategory] = useState({ name: "", slug: "", description: "", image_url: "" });
+  const [couponForm, setCouponForm] = useState({ code: "", type: "percent" as "percent" | "fixed", value: "", min_subtotal: "", max_uses: "", expires_at: "" });
+  const [bannerForm, setBannerForm] = useState({ image_url: "", alt: "", link_url: "", sort_order: "0" });
+  const [settingKey, setSettingKey] = useState("store");
+  const [settingValue, setSettingValue] = useState('{\n  "name": "ShopTuch"\n}');
+  const [staffUserId, setStaffUserId] = useState("");
+  const [staffRole, setStaffRole] = useState<Role>("store_manager");
 
-  const [products, setProducts] = useState<ProductRow[]>([]);
-  const [orders, setOrders] = useState<OrderRow[]>([]);
-  const [categories, setCategories] = useState<CategoryRow[]>([]);
-  const [coupons, setCoupons] = useState<CouponRow[]>([]);
-  const [banners, setBanners] = useState<BannerRow[]>([]);
-  const [staff, setStaff] = useState<StaffRow[]>([]);
+  const tabs = useMemo(() => [
+    { id: "overview" as Tab, title: "Overview", show: true },
+    { id: "products" as Tab, title: "Products", show: canCatalog },
+    { id: "orders" as Tab, title: "Orders", show: canOrders },
+    { id: "categories" as Tab, title: "Categories", show: canCatalog },
+    { id: "coupons" as Tab, title: "Coupons", show: canCatalog },
+    { id: "banners" as Tab, title: "Banners", show: canContent },
+    { id: "settings" as Tab, title: "Settings", show: canSettings },
+    { id: "staff" as Tab, title: "Staff", show: isSuper },
+  ].filter((item) => item.show), [canCatalog, canOrders, canContent, canSettings, isSuper]);
 
-  const [editingProduct, setEditingProduct] =
-    useState<ProductDraft | null>(null);
-
-  const [productImages, setProductImages] =
-    useState<ProductImageRow[]>([]);
-  const [editImageId, setEditImageId] =
-    useState<string | null>(null);
-  const [newImageUrl, setNewImageUrl] = useState("");
-
-  const [productVariants, setProductVariants] =
-    useState<ProductVariantRow[]>([]);
-
-  const [newVariant, setNewVariant] = useState({
-    sku: "",
-    size: "",
-    color: "",
-    price_override: "",
-    quantity: "0",
-  });
-
-  const [editingVariantId, setEditingVariantId] =
-    useState<string | null>(null);
-
-  const [editingVariant, setEditingVariant] = useState({
-    sku: "",
-    size: "",
-    color: "",
-    price_override: "",
-  });
-
-  const [staffEmail, setStaffEmail] = useState("");
-  const [staffRole, setStaffRole] =
-    useState<StaffRole>("store_manager");
-
-  const [newProduct, setNewProduct] =
-    useState<ProductDraft>({ ...emptyProduct });
-
-  const [newProductImages, setNewProductImages] =
-    useState<string[]>([]);
-
-  const [newProductImageInput, setNewProductImageInput] =
-    useState("");
-
-  const [newProductVariants, setNewProductVariants] =
-    useState<
-      {
-        sku: string;
-        size: string;
-        color: string;
-        price: string;
-        quantity: string;
-      }[]
-    >([]);
-
-  const isSuperAdmin = roles.includes("super_admin");
-
-  const canCatalog = roles.some((r) =>
-    ["super_admin", "store_manager", "product_manager"].includes(r)
-  );
-
-  const canOrders = roles.some((r) =>
-    ["super_admin", "store_manager", "order_manager"].includes(r)
-  );
-
-  const canContent = roles.some((r) =>
-    ["super_admin", "store_manager", "product_manager"].includes(r)
-  );
-
-  const canSettings = roles.some((r) =>
-    ["super_admin", "store_manager"].includes(r)
-  );
-
-  const tabs = useMemo(
-    () =>
-      [
-        { id: "overview", label: "Overview", show: true },
-        { id: "products", label: "Products", show: canCatalog },
-        { id: "orders", label: "Orders", show: canOrders },
-        { id: "categories", label: "Categories", show: canCatalog },
-        { id: "coupons", label: "Coupons", show: canCatalog },
-        { id: "banners", label: "Banners", show: canContent },
-        { id: "settings", label: "Settings", show: canSettings },
-        { id: "staff", label: "Staff Management", show: isSuperAdmin },
-      ] as { id: Tab; label: string; show: boolean }[],
-    [canCatalog, canOrders, canContent, canSettings, isSuperAdmin]
-  );
-
-  async function load() {
+  const load = useCallback(async () => {
     if (!supabase) return;
-
-    setBusy(true);
-    setError("");
-
-    const tasks: PromiseLike<unknown>[] = [];
-
-    if (canCatalog) {
-      tasks.push(
-        supabase
-          .from("products")
-          .select(
-            "id,name,slug,sku,regular_price,sale_price,is_active,created_at"
-          )
-          .order("created_at", { ascending: false })
-          .limit(100)
-          .then((r) => {
-            if (r.error) throw r.error;
-            setProducts((r.data ?? []) as ProductRow[]);
-          })
-      );
-
-      tasks.push(
-        supabase
-          .from("categories")
-          .select("id,name,slug,is_active")
-          .order("sort_order")
-          .then((r) => {
-            if (r.error) throw r.error;
-            setCategories((r.data ?? []) as CategoryRow[]);
-          })
-      );
-
-      tasks.push(
-        supabase
-          .from("coupons")
-          .select("id,code,type,value,is_active,expires_at")
-          .order("created_at", { ascending: false })
-          .limit(100)
-          .then((r) => {
-            if (r.error) throw r.error;
-            setCoupons((r.data ?? []) as CouponRow[]);
-          })
-      );
-    }
-
-    if (canOrders) {
-      tasks.push(
-        supabase
-          .from("orders")
-          .select(
-            "id,order_number,status,payment_status,payment_method,grand_total,currency,guest_email,created_at"
-          )
-          .order("created_at", { ascending: false })
-          .limit(100)
-          .then((r) => {
-            if (r.error) throw r.error;
-            setOrders((r.data ?? []) as OrderRow[]);
-          })
-      );
-    }
-
-    if (canContent) {
-      tasks.push(
-        supabase
-          .from("banners")
-          .select("id,image_url,alt,link_url,sort_order,is_active")
-          .order("sort_order")
-          .then((r) => {
-            if (r.error) throw r.error;
-            setBanners((r.data ?? []) as BannerRow[]);
-          })
-      );
-    }
-
-    if (isSuperAdmin) {
-      tasks.push(
-        supabase
-          .from("user_roles")
-          .select("user_id,role")
-          .order("user_id")
-          .then((r) => {
-            if (r.error) throw r.error;
-            setStaff((r.data ?? []) as StaffRow[]);
-          })
-      );
-    }
-
+    setBusy(true); setError("");
     try {
-      await Promise.all(tasks);
-    } catch (e) {
-      setError(
-        e instanceof Error
-          ? e.message
-          : "Could not load dashboard data."
-      );
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  useEffect(() => {
-    void load();
-  }, [canCatalog, canOrders, canContent, isSuperAdmin]);
-
-  async function run(action: () => Promise<void>) {
-    setBusy(true);
-    setError("");
-    setMessage("");
-
-    try {
-      await action();
-      setMessage("Saved successfully.");
-      await load();
-    } catch (e) {
-      setError(
-        e instanceof Error
-          ? e.message
-          : "The action could not be completed."
-      );
-    } finally {
-      setBusy(false);
-    }
-  }
-  // ==========================================
-  // PRODUCT CREATE
-  // ==========================================
-
-  const updateNewProduct = (
-    field: keyof ProductDraft,
-    value: string | boolean
-  ) => {
-    setNewProduct((current) => ({
-      ...current,
-      [field]: value,
-    }));
-  };
-
-  const addNewProductImage = () => {
-    const url = newProductImageInput.trim();
-
-    if (!url) return;
-
-    setNewProductImages((current) =>
-      current.includes(url) ? current : [...current, url]
-    );
-
-    setNewProductImageInput("");
-  };
-
-  const removeNewProductImage = (index: number) => {
-    setNewProductImages((current) =>
-      current.filter((_, imageIndex) => imageIndex !== index)
-    );
-  };
-
-  const moveNewProductImage = (index: number, direction: -1 | 1) => {
-    setNewProductImages((current) => {
-      const next = [...current];
-      const target = index + direction;
-
-      if (target < 0 || target >= next.length) return current;
-
-      [next[index], next[target]] = [next[target], next[index]];
-      return next;
-    });
-  };
-
-  const addNewProductVariant = () => {
-    setNewProductVariants((current) => [
-      ...current,
-      {
-        size: "",
-        color: "",
-        sku: "",
-        price: "",
-        quantity: "0",
-      },
-    ]);
-  };
-
-  const updateNewProductVariant = (
-    index: number,
-    field: string,
-    value: string
-  ) => {
-    setNewProductVariants((current) =>
-      current.map((variant, variantIndex) =>
-        variantIndex === index
-          ? { ...variant, [field]: value }
-          : variant
-      )
-    );
-  };
-
-  const removeNewProductVariant = (index: number) => {
-    setNewProductVariants((current) =>
-      current.filter((_, variantIndex) => variantIndex !== index)
-    );
-  };
-
-  const createProduct = async (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
-
-    if (!newProduct.name.trim()) {
-      setError("Product name is required.");
-      return;
-    }
-
-    const regularPrice = Number(newProduct.regular_price);
-    const salePrice = newProduct.sale_price
-      ? Number(newProduct.sale_price)
-      : null;
-
-    if (!Number.isFinite(regularPrice) || regularPrice < 0) {
-      setError("Please enter a valid regular price.");
-      return;
-    }
-
-    if (
-      salePrice !== null &&
-      (!Number.isFinite(salePrice) || salePrice < 0)
-    ) {
-      setError("Please enter a valid sale price.");
-      return;
-    }
-
-    if (salePrice !== null && salePrice > regularPrice) {
-      setError("Sale price cannot be higher than regular price.");
-      return;
-    }
-
-    await run(async () => {
-      const slug =
-        newProduct.slug.trim() ||
-        newProduct.name
-          .trim()
-          .toLowerCase()
-          .replace(/[^a-z0-9]+/g, "-")
-          .replace(/(^-|-$)/g, "");
-
-      const productPayload = {
-        name: newProduct.name.trim(),
-        slug,
-        sku: newProduct.sku.trim() || null,
-        description: newProduct.description || "",
-        regular_price: regularPrice,
-        sale_price: salePrice,
-        category_id: newProduct.category_id || null,
-        vendor: newProduct.vendor.trim() || null,
-        product_type: newProduct.product_type.trim() || null,
-        tags: newProduct.tags
-          .split(",")
-          .map((tag) => tag.trim())
-          .filter(Boolean),
-        seo_title: newProduct.seo_title.trim() || null,
-        seo_description: newProduct.seo_description.trim() || null,
-        status: newProduct.status,
-        is_active: newProduct.status === "active",
-      };
-
-      const { data: product, error: productError } = await supabase
-        .from("products")
-        .insert(productPayload)
-        .select("*")
-        .single();
-
-      if (productError) throw productError;
-
-      // Save product images
-      if (newProductImages.length > 0) {
-        const imagePayload = newProductImages.map((url, index) => ({
-          product_id: product.id,
-          url,
-          alt: product.name,
-          sort_order: index,
-          media_type: "image",
-        }));
-
-        const { error: imageError } = await supabase
-          .from("product_images")
-          .insert(imagePayload);
-
-        if (imageError) throw imageError;
+      const client = db();
+      const tasks: Promise<void>[] = [];
+      if (canCatalog) {
+        tasks.push((async () => { const { data, error: e } = await client.from("products").select("*").order("created_at", { ascending: false }).limit(200); if (e) throw e; setProducts((data ?? []) as Product[]); })());
+        tasks.push((async () => { const { data, error: e } = await client.from("categories").select("*").order("sort_order"); if (e) throw e; setCategories((data ?? []) as Category[]); })());
+        tasks.push((async () => { const { data, error: e } = await client.from("coupons").select("*").order("created_at", { ascending: false }); if (e) throw e; setCoupons((data ?? []) as Coupon[]); })());
       }
+      if (canOrders) tasks.push((async () => { const { data, error: e } = await client.from("orders").select("id,order_number,status,payment_status,payment_method,grand_total,currency,guest_email,created_at").order("created_at", { ascending: false }).limit(200); if (e) throw e; setOrders((data ?? []) as Order[]); })());
+      if (canContent) tasks.push((async () => { const { data, error: e } = await client.from("banners").select("*").order("sort_order"); if (e) throw e; setBanners((data ?? []) as Banner[]); })());
+      if (isSuper) tasks.push((async () => { const { data, error: e } = await client.from("user_roles").select("user_id,role").order("user_id"); if (e) throw e; setStaff((data ?? []) as { user_id: string; role: Role }[]); })());
+      await Promise.all(tasks);
+    } catch (e) { setError(e instanceof Error ? e.message : "Could not load dashboard data."); }
+    finally { setBusy(false); }
+  }, [db, canCatalog, canOrders, canContent, isSuper]);
 
-      // Save variants and their inventory
-      if (newProductVariants.length > 0) {
-        for (const variant of newProductVariants) {
-          const { data: savedVariant, error: variantError } = await supabase
-            .from("product_variants")
-            .insert({
-              product_id: product.id,
-              sku: variant.sku?.trim() || null,
-              size: variant.size?.trim() || null,
-              color: variant.color?.trim() || null,
-              price_override: variant.price
-                ? Number(variant.price)
-                : null,
-              is_active: true,
-            })
-            .select("id")
-            .single();
+  useEffect(() => { void load(); }, [load]);
 
-          if (variantError) throw variantError;
+  async function perform(action: () => Promise<void>) {
+    setBusy(true); setError(""); setMessage("");
+    try { await action(); setMessage("Saved successfully."); await load(); }
+    catch (e) { setError(e instanceof Error ? e.message : "The action could not be completed."); }
+    finally { setBusy(false); }
+  }
 
-          const quantity = Math.max(
-            0,
-            Number.parseInt(variant.quantity || "0", 10) || 0
-          );
-
-          const { error: inventoryError } = await supabase
-            .from("inventory")
-            .upsert(
-              {
-                variant_id: savedVariant.id,
-                quantity,
-              },
-              { onConflict: "variant_id" }
-            );
-
-          if (inventoryError) throw inventoryError;
+  function updateProduct<K extends keyof ProductForm>(key: K, value: ProductForm[K]) {
+    setProductForm((current) => ({ ...current, [key]: value }));
+  }
+  function resetProduct() {
+    setProductForm(emptyProduct); setEditingId(null); setImages([]); setVariants([]); setImageUrl(""); setVariantForm(emptyVariant);
+  }
+  async function saveProduct(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const regular = Number(productForm.regular_price);
+    const sale = productForm.sale_price.trim() ? Number(productForm.sale_price) : null;
+    if (!productForm.name.trim()) { setError("Product name is required."); return; }
+    if (!Number.isFinite(regular) || regular < 0) { setError("Enter a valid regular price."); return; }
+    if (sale !== null && (!Number.isFinite(sale) || sale < 0 || sale > regular)) { setError("Sale price must be valid and cannot exceed regular price."); return; }
+    await perform(async () => {
+      const client = db();
+      const slug = productForm.slug.trim() || slugify(productForm.name);
+      const specs = {
+        vendor: productForm.vendor.trim(), product_type: productForm.product_type.trim(),
+        tags: productForm.tags.split(",").map((tag) => tag.trim()).filter(Boolean),
+        seo_title: productForm.seo_title.trim(), seo_description: productForm.seo_description.trim(),
+        barcode: productForm.barcode.trim(), cost_per_item: productForm.cost_per_item ? Number(productForm.cost_per_item) : null,
+        track_quantity: productForm.track_quantity,
+      };
+      const payload = {
+        name: productForm.name.trim(), slug, sku: productForm.sku.trim() || null,
+        description: productForm.description, regular_price: regular, sale_price: sale,
+        category_id: productForm.category_id || null, specs, is_active: productForm.is_active,
+        is_featured: productForm.is_featured, is_best_seller: productForm.is_best_seller,
+        is_new: productForm.is_new, is_trending: productForm.is_trending,
+      };
+      let productId = editingId;
+      if (editingId) {
+        const { error: e } = await client.from("products").update(payload).eq("id", editingId);
+        if (e) throw e;
+      } else {
+        const { data, error: e } = await client.from("products").insert(payload).select("id").single();
+        if (e) throw e;
+        productId = data.id;
+      }
+      if (!productId) throw new Error("Product ID was not returned.");
+      for (const [index, image] of images.entries()) {
+        if (image.product_id !== productId) continue;
+        const { error: e } = await client.from("product_images").update({ sort_order: index }).eq("id", image.id);
+        if (e) throw e;
+      }
+      if (!editingId && variants.length) {
+        for (const [index, variant] of variants.entries()) {
+          const sku = variant.sku.trim() || makeSku(slug, index);
+          const { data: saved, error: ve } = await client.from("product_variants").insert({
+            product_id: productId, sku, size: variant.size || null, color: variant.color || null,
+            price_override: variant.price_override ? Number(variant.price_override) : null, is_active: true,
+          }).select("id").single();
+          if (ve) throw ve;
+          const { error: ie } = await client.from("inventory").upsert({ variant_id: saved.id, quantity: Math.max(0, Number(variant.quantity) || 0) }, { onConflict: "variant_id" });
+          if (ie) throw ie;
         }
       }
+      resetProduct();
+    });
+  }
 
-      setNewProduct({
-        ...emptyProduct,
+  async function startEdit(product: Product) {
+    setBusy(true); setError("");
+    try {
+      const client = db();
+      const { data: full, error: pe } = await client.from("products").select("*").eq("id", product.id).single();
+      if (pe) throw pe;
+      const { data: imageRows, error: ie } = await client.from("product_images").select("*").eq("product_id", product.id).order("sort_order");
+      if (ie) throw ie;
+      const { data: variantRows, error: ve } = await client.from("product_variants").select("id,product_id,sku,size,color,price_override,is_active,inventory(quantity)").eq("product_id", product.id).order("created_at");
+      if (ve) throw ve;
+      const specs = (full.specs && typeof full.specs === "object" ? full.specs : {}) as Record<string, unknown>;
+      setProductForm({
+        ...emptyProduct, name: full.name ?? "", slug: full.slug ?? "", sku: full.sku ?? "",
+        description: full.description ?? "", regular_price: String(full.regular_price ?? ""),
+        sale_price: full.sale_price == null ? "" : String(full.sale_price), category_id: full.category_id ?? "",
+        vendor: String(specs.vendor ?? ""), product_type: String(specs.product_type ?? ""),
+        tags: Array.isArray(specs.tags) ? specs.tags.join(", ") : "",
+        seo_title: String(specs.seo_title ?? ""), seo_description: String(specs.seo_description ?? ""),
+        barcode: String(specs.barcode ?? ""), cost_per_item: specs.cost_per_item == null ? "" : String(specs.cost_per_item),
+        track_quantity: specs.track_quantity !== false, is_active: !!full.is_active, is_featured: !!full.is_featured,
+        is_best_seller: !!full.is_best_seller, is_new: !!full.is_new, is_trending: !!full.is_trending,
       });
-      setNewProductImages([]);
-      setNewProductImageInput("");
-      setNewProductVariants([]);
+      setEditingId(product.id); setImages((imageRows ?? []) as ProductImage[]);
+      setVariants((variantRows ?? []).map((v: any) => ({ ...v, quantity: v.inventory?.[0]?.quantity ?? v.inventory?.quantity ?? 0 })) as Variant[]);
+      setTab("products");
+      window.scrollTo({ top: 0, behavior: "smooth" });
+    } catch (e) { setError(e instanceof Error ? e.message : "Could not open product."); }
+    finally { setBusy(false); }
+  }
 
-      setMessage("Product created successfully.");
-      await load();
+  async function addImage() {
+    if (!editingId || !imageUrl.trim()) return;
+    await perform(async () => {
+      const { data, error: e } = await db().from("product_images").insert({ product_id: editingId, url: imageUrl.trim(), alt: productForm.name || "Product image", sort_order: images.length }).select("*").single();
+      if (e) throw e;
+      setImages((current) => [...current, data as ProductImage]); setImageUrl("");
     });
-  };
-
-  // ==========================================
-  // PRODUCT STATUS
-  // ==========================================
-
-  const toggleProduct = async (product: ProductRow) => {
-    await run(async () => {
-      const nextStatus = product.is_active ? "draft" : "active";
-
-      const { error: updateError } = await supabase
-        .from("products")
-        .update({
-          is_active: !product.is_active,
-          status: nextStatus,
-        })
-        .eq("id", product.id);
-
-      if (updateError) throw updateError;
-
-      setMessage(
-        nextStatus === "active"
-          ? "Product published."
-          : "Product moved to draft."
-      );
-
-      await load();
+  }
+  async function deleteImage(id: string) {
+    await perform(async () => { const { error: e } = await db().from("product_images").delete().eq("id", id); if (e) throw e; setImages((current) => current.filter((item) => item.id !== id)); });
+  }
+  async function addVariant() {
+    if (!editingId) return;
+    await perform(async () => {
+      const sku = variantForm.sku.trim() || makeSku(productForm.sku || productForm.slug || productForm.name, variants.length);
+      const { data, error: e } = await db().from("product_variants").insert({
+        product_id: editingId, sku, size: variantForm.size.trim() || null, color: variantForm.color.trim() || null,
+        price_override: variantForm.price_override ? Number(variantForm.price_override) : null, is_active: true,
+      }).select("*").single();
+      if (e) throw e;
+      const { error: ie } = await db().from("inventory").upsert({ variant_id: data.id, quantity: Math.max(0, Number(variantForm.quantity) || 0) }, { onConflict: "variant_id" });
+      if (ie) throw ie;
+      setVariants((current) => [...current, { ...data, quantity: Math.max(0, Number(variantForm.quantity) || 0) }]); setVariantForm(emptyVariant);
     });
-  };
-
-  // ==========================================
-  // OPEN PRODUCT EDITOR
-  // ==========================================
-
-  const openProductEditor = async (product: ProductRow) => {
-    await run(async () => {
-      const { data: fullProduct, error: productError } = await supabase
-        .from("products")
-        .select(
-          "id,name,slug,sku,description,regular_price,sale_price,category_id,vendor,product_type,tags,seo_title,seo_description,status"
-        )
-        .eq("id", product.id)
-        .single();
-
-      if (productError) throw productError;
-
-      const { data: images, error: imageError } = await supabase
-        .from("product_images")
-        .select("*")
-        .eq("product_id", product.id)
-        .order("sort_order", { ascending: true });
-
-      if (imageError) throw imageError;
-
-      const { data: variants, error: variantError } = await supabase
-        .from("product_variants")
-        .select("*,inventory(quantity)")
-        .eq("product_id", product.id)
-        .order("created_at", { ascending: true });
-
-      if (variantError) throw variantError;
-
-      setEditingProduct({
-        ...emptyProduct,
-        ...fullProduct,
-        regular_price: String(fullProduct.regular_price ?? ""),
-        sale_price: String(fullProduct.sale_price ?? ""),
-        tags: Array.isArray(fullProduct.tags)
-          ? fullProduct.tags.join(", ")
-          : fullProduct.tags || "",
-        status: fullProduct.status || (product.is_active ? "active" : "draft"),
-        image_url: "",
-        barcode: "",
-        cost_per_item: "",
-        track_quantity: true,
-      });
-
-      setProductImages(images || []);
-
-      setProductVariants(
-        (variants || []).map((variant: any) => ({
-          ...variant,
-          quantity:
-            variant.inventory?.[0]?.quantity ??
-            variant.inventory?.quantity ??
-            0,
-        }))
-      );
+  }
+  async function saveVariant(variant: Variant) {
+    await perform(async () => {
+      const { error: e } = await db().from("product_variants").update({ sku: variant.sku, size: variant.size, color: variant.color, price_override: variant.price_override, is_active: variant.is_active }).eq("id", variant.id);
+      if (e) throw e;
+      const { error: ie } = await db().from("inventory").upsert({ variant_id: variant.id, quantity: Math.max(0, Number(variant.quantity) || 0) }, { onConflict: "variant_id" });
+      if (ie) throw ie;
     });
-  };
+  }
+  async function deleteVariant(id: string) {
+    if (!window.confirm("Delete this variant and its inventory?")) return;
+    await perform(async () => { const { error: e } = await db().from("product_variants").delete().eq("id", id); if (e) throw e; setVariants((current) => current.filter((v) => v.id !== id)); });
+  }
 
-  // ==========================================
-  // SAVE PRODUCT EDITS
-  // ==========================================
-
-  const saveProductEditor = async (event: FormEvent<HTMLFormElement>) => {
+  async function toggleProduct(product: Product, key: "is_active" | "is_featured" | "is_best_seller" | "is_new" | "is_trending") {
+    await perform(async () => { const { error: e } = await db().from("products").update({ [key]: !product[key] }).eq("id", product.id); if (e) throw e; });
+  }
+  async function updateOrder(order: Order, status: string) {
+    await perform(async () => { const { error: e } = await db().from("orders").update({ status }).eq("id", order.id); if (e) throw e; });
+  }
+  async function createCategory(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-
-    if (!editingProduct) return;
-
-    if (!editingProduct.name.trim()) {
-      setError("Product name is required.");
-      return;
-    }
-
-    const regularPrice = Number(editingProduct.regular_price);
-    const salePrice = editingProduct.sale_price
-      ? Number(editingProduct.sale_price)
-      : null;
-
-    if (!Number.isFinite(regularPrice) || regularPrice < 0) {
-      setError("Please enter a valid regular price.");
-      return;
-    }
-
-    if (
-      salePrice !== null &&
-      (!Number.isFinite(salePrice) || salePrice < 0)
-    ) {
-      setError("Please enter a valid sale price.");
-      return;
-    }
-
-    if (salePrice !== null && salePrice > regularPrice) {
-      setError("Sale price cannot be higher than regular price.");
-      return;
-    }
-
-    await run(async () => {
-      const { error: updateError } = await supabase
-        .from("products")
-        .update({
-          name: editingProduct.name.trim(),
-          slug: editingProduct.slug.trim(),
-          sku: editingProduct.sku.trim() || null,
-          description: editingProduct.description || "",
-          regular_price: regularPrice,
-          sale_price: salePrice,
-          category_id: editingProduct.category_id || null,
-          vendor: editingProduct.vendor.trim() || null,
-          product_type: editingProduct.product_type.trim() || null,
-          tags: editingProduct.tags
-            .split(",")
-            .map((tag) => tag.trim())
-            .filter(Boolean),
-          seo_title: editingProduct.seo_title.trim() || null,
-          seo_description: editingProduct.seo_description.trim() || null,
-          status: editingProduct.status,
-          is_active: editingProduct.status === "active",
-        })
-        .eq("id", editingProduct.id);
-
-      if (updateError) throw updateError;
-
-      setMessage("Product updated successfully.");
-      await load();
+    await perform(async () => {
+      const { error: e } = await db().from("categories").insert({
+        name: newCategory.name.trim(), slug: newCategory.slug.trim() || slugify(newCategory.name),
+        description: newCategory.description || null, image_url: newCategory.image_url || null,
+        sort_order: categories.length, is_active: true,
+      });
+      if (e) throw e; setNewCategory({ name: "", slug: "", description: "", image_url: "" });
     });
-  };
-
-  // ==========================================
-  // PRODUCT IMAGE MANAGEMENT
-  // ==========================================
-
-  const addProductImage = async (url: string) => {
-    if (!editingProduct?.id || !url.trim()) return;
-
-    await run(async () => {
-      const nextOrder = productImages.length;
-
-      const { data, error: imageError } = await supabase
-        .from("product_images")
-        .insert({
-          product_id: editingProduct.id,
-          url: url.trim(),
-          alt: editingProduct.name,
-          sort_order: nextOrder,
-          media_type: "image",
-        })
-        .select("*")
-        .single();
-
-      if (imageError) throw imageError;
-
-      setProductImages((current) => [...current, data]);
-      setMessage("Image added successfully.");
+  }
+  async function toggleCategory(category: Category) {
+    await perform(async () => { const { error: e } = await db().from("categories").update({ is_active: !category.is_active }).eq("id", category.id); if (e) throw e; });
+  }
+  async function createCoupon(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const value = Number(couponForm.value);
+    if (!couponForm.code.trim() || !Number.isFinite(value) || value <= 0) { setError("Enter a coupon code and a value greater than zero."); return; }
+    await perform(async () => {
+      const { error: e } = await db().from("coupons").insert({
+        code: couponForm.code.trim().toUpperCase(), type: couponForm.type, value,
+        min_subtotal: couponForm.min_subtotal ? Number(couponForm.min_subtotal) : null,
+        max_uses: couponForm.max_uses ? Number(couponForm.max_uses) : null,
+        expires_at: couponForm.expires_at ? new Date(couponForm.expires_at).toISOString() : null,
+        is_active: true,
+      });
+      if (e) throw e; setCouponForm({ code: "", type: "percent", value: "", min_subtotal: "", max_uses: "", expires_at: "" });
     });
-  };
-
-  const deleteProductImage = async (imageId: string) => {
-    await run(async () => {
-      const { error: deleteError } = await supabase
-        .from("product_images")
-        .delete()
-        .eq("id", imageId);
-
-      if (deleteError) throw deleteError;
-
-      setProductImages((current) =>
-        current.filter((image) => image.id !== imageId)
-      );
-
-      setMessage("Image deleted.");
+  }
+  async function toggleCoupon(coupon: Coupon) {
+    await perform(async () => { const { error: e } = await db().from("coupons").update({ is_active: !coupon.is_active }).eq("id", coupon.id); if (e) throw e; });
+  }
+  async function createBanner(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!bannerForm.image_url.trim() || !bannerForm.alt.trim()) { setError("Banner image URL and alt text are required."); return; }
+    await perform(async () => {
+      const { error: e } = await db().from("banners").insert({
+        image_url: bannerForm.image_url.trim(), alt: bannerForm.alt.trim(), link_url: bannerForm.link_url.trim() || null,
+        sort_order: Number(bannerForm.sort_order) || 0, is_active: true,
+      });
+      if (e) throw e; setBannerForm({ image_url: "", alt: "", link_url: "", sort_order: "0" });
     });
-  };
-
-  const moveProductImage = async (
-    imageId: string,
-    direction: -1 | 1
-  ) => {
-    const currentIndex = productImages.findIndex(
-      (image) => image.id === imageId
-    );
-
-    const targetIndex = currentIndex + direction;
-
-    if (
-      currentIndex < 0 ||
-      targetIndex < 0 ||
-      targetIndex >= productImages.length
-    ) {
-      return;
-    }
-
-    const reordered = [...productImages];
-
-    [reordered[currentIndex], reordered[targetIndex]] = [
-      reordered[targetIndex],
-      reordered[currentIndex],
-    ];
-
-    setProductImages(reordered);
-
-    await run(async () => {
-      for (let index = 0; index < reordered.length; index++) {
-        const { error: orderError } = await supabase
-          .from("product_images")
-          .update({ sort_order: index })
-          .eq("id", reordered[index].id);
-
-        if (orderError) throw orderError;
-      }
-
-      setMessage("Image order updated.");
+  }
+  async function toggleBanner(banner: Banner) {
+    await perform(async () => { const { error: e } = await db().from("banners").update({ is_active: !banner.is_active }).eq("id", banner.id); if (e) throw e; });
+  }
+  async function saveSetting(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    let value: unknown;
+    try { value = JSON.parse(settingValue); } catch { setError("Settings value must be valid JSON."); return; }
+    await perform(async () => { const { error: e } = await db().from("store_settings").upsert({ key: settingKey.trim(), value, is_public: false }, { onConflict: "key" }); if (e) throw e; });
+  }
+  async function addStaff(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!staffUserId.trim()) { setError("Enter the user's Supabase Auth UUID."); return; }
+    await perform(async () => {
+      const { error: e } = await db().from("user_roles").upsert({ user_id: staffUserId.trim(), role: staffRole }, { onConflict: "user_id,role" });
+      if (e) throw e; setStaffUserId("");
     });
-  };
-
-  // ==========================================
-  // PRODUCT VARIANT MANAGEMENT
-  // ==========================================
-
-  const addProductVariant = async () => {
-    if (!editingProduct?.id) return;
-
-    await run(async () => {
-      const { data: variant, error: variantError } = await supabase
-        .from("product_variants")
-        .insert({
-          product_id: editingProduct.id,
-          sku: null,
-          size: "One Size",
-          color: "Default",
-          price_override: null,
-          is_active: true,
-        })
-        .select("*")
-        .single();
-
-      if (variantError) throw variantError;
-
-      const { error: inventoryError } = await supabase
-        .from("inventory")
-        .upsert(
-          {
-            variant_id: variant.id,
-            quantity: 0,
-          },
-          { onConflict: "variant_id" }
-        );
-
-      if (inventoryError) throw inventoryError;
-
-      setProductVariants((current) => [
-        ...current,
-        { ...variant, quantity: 0 },
-      ]);
-
-      setMessage("Variant added.");
-    });
-  };
-
-  const updateVariantStock = async (
-    variantId: string,
-    quantity: number
-  ) => {
-    const safeQuantity = Math.max(0, Number(quantity) || 0);
-
-    await run(async () => {
-      const { error: inventoryError } = await supabase
-        .from("inventory")
-        .upsert(
-          {
-            variant_id: variantId,
-            quantity: safeQuantity,
-          },
-          { onConflict: "variant_id" }
-        );
-
-      if (inventoryError) throw inventoryError;
-
-      setProductVariants((current) =>
-        current.map((variant) =>
-          variant.id === variantId
-            ? { ...variant, quantity: safeQuantity }
-            : variant
-        )
-      );
-
-      setMessage("Inventory updated.");
-    });
-  };
-
-  const toggleVariantStatus = async (
-    variantId: string,
-    isActive: boolean
-  ) => {
-    await run(async () => {
-      const { error: updateError } = await supabase
-        .from("product_variants")
-        .update({ is_active: !isActive })
-        .eq("id", variantId);
-
-      if (updateError) throw updateError;
-
-      setProductVariants((current) =>
-        current.map((variant) =>
-          variant.id === variantId
-            ? { ...variant, is_active: !isActive }
-            : variant
-        )
-      );
-
-      setMessage("Variant status updated.");
-    });
-  };
-
-  const startEditingVariant = (variant: ProductVariantRow) => {
-    setEditingVariantId(variant.id);
-    setEditingVariant({
-      sku: variant.sku || "",
-      size: variant.size || "",
-      color: variant.color || "",
-      price_override:
-        variant.price_override === null
-          ? ""
-          : String(variant.price_override),
-    });
-  };
-
-  const saveVariantEdit = async (variantId: string) => {
-    await run(async () => {
-      const { error: updateError } = await supabase
-        .from("product_variants")
-        .update({
-          sku: editingVariant.sku.trim() || null,
-          size: editingVariant.size.trim() || null,
-          color: editingVariant.color.trim() || null,
-          price_override: editingVariant.price_override
-            ? Number(editingVariant.price_override)
-            : null,
-        })
-        .eq("id", variantId);
-
-      if (updateError) throw updateError;
-
-      setProductVariants((current) =>
-        current.map((variant) =>
-          variant.id === variantId
-            ? {
-                ...variant,
-                sku: editingVariant.sku.trim() || null,
-                size: editingVariant.size.trim() || null,
-                color: editingVariant.color.trim() || null,
-                price_override: editingVariant.price_override
-                  ? Number(editingVariant.price_override)
-                  : null,
-              }
-            : variant
-        )
-      );
-
-      setEditingVariantId(null);
-      setMessage("Variant updated.");
-    });
-  };
-
-  // ==========================================
-  // ORDER MANAGEMENT
-  // ==========================================
-
-  const updateOrder = async (
-    orderId: string,
-    status: string
-  ) => {
-    await run(async () => {
-      const { error: updateError } = await supabase
-        .from("orders")
-        .update({ status })
-        .eq("id", orderId);
-
-      if (updateError) throw updateError;
-
-      setMessage("Order status updated.");
-      await load();
-    });
-  };
-
-  // ==========================================
-  // CATEGORY MANAGEMENT
-  // ==========================================
-
-  const addCategory = async (
-    name: string,
-    slug: string,
-    description = ""
-  ) => {
-    if (!name.trim()) {
-      setError("Category name is required.");
-      return;
-    }
-
-    await run(async () => {
-      const finalSlug =
-        slug.trim() ||
-        name
-          .trim()
-          .toLowerCase()
-          .replace(/[^a-z0-9]+/g, "-")
-          .replace(/(^-|-$)/g, "");
-
-      const { error: insertError } = await supabase
-        .from("categories")
-        .insert({
-          name: name.trim(),
-          slug: finalSlug,
-          description,
-        });
-
-      if (insertError) throw insertError;
-
-      setMessage("Category added.");
-      await load();
-    });
-  };
-
-  // ==========================================
-  // COUPON MANAGEMENT
-  // ==========================================
-
-  const addCoupon = async (
-    code: string,
-    discountType: string,
-    discountValue: number
-  ) => {
-    if (!code.trim()) {
-      setError("Coupon code is required.");
-      return;
-    }
-
-    if (!Number.isFinite(discountValue) || discountValue <= 0) {
-      setError("Enter a valid coupon discount.");
-      return;
-    }
-
-    await run(async () => {
-      const { error: insertError } = await supabase
-        .from("coupons")
-        .insert({
-          code: code.trim().toUpperCase(),
-          discount_type: discountType,
-          discount_value: discountValue,
-          is_active: true,
-        });
-
-      if (insertError) throw insertError;
-
-      setMessage("Coupon created.");
-      await load();
-    });
-  };
-
-  // ==========================================
-  // BANNER MANAGEMENT
-  // ==========================================
-
-  const addBanner = async (
-    title: string,
-    imageUrl: string,
-    linkUrl = ""
-  ) => {
-    if (!imageUrl.trim()) {
-      setError("Banner image URL is required.");
-      return;
-    }
-
-    await run(async () => {
-      const { error: insertError } = await supabase
-        .from("banners")
-        .insert({
-          title: title.trim() || null,
-          image_url: imageUrl.trim(),
-          link_url: linkUrl.trim() || null,
-          is_active: true,
-        });
-
-      if (insertError) throw insertError;
-
-      setMessage("Banner added.");
-      await load();
-    });
-  };
-
-  // ==========================================
-  // SETTINGS MANAGEMENT
-  // ==========================================
-
-  const saveSetting = async (
-    key: string,
-    value: string
-  ) => {
-    await run(async () => {
-      const { error: settingError } = await supabase
-        .from("store_settings")
-        .upsert(
-          {
-            key,
-            value,
-            updated_at: new Date().toISOString(),
-          },
-          { onConflict: "key" }
-        );
-
-      if (settingError) throw settingError;
-
-      setMessage("Setting saved.");
-    });
-  };
-
-  // ==========================================
-  // STAFF MANAGEMENT
-  // ==========================================
-
-  const manageStaff = async (
-    email: string,
-    role: StaffRole
-  ) => {
-    if (!email.trim()) {
-      setError("Staff email is required.");
-      return;
-    }
-
-    await run(async () => {
-      const { error: staffError } = await supabase
-        .from("staff")
-        .upsert(
-          {
-            email: email.trim().toLowerCase(),
-            role,
-          },
-          { onConflict: "email" }
-        );
-
-      if (staffError) throw staffError;
-
-      setMessage("Staff access updated.");
-      await load();
-    });
-  };
-  // ==========================================
-  // ADMIN DASHBOARD UI
-  // ==========================================
-
-  return (
-    <div
-      style={{
-        minHeight: "100vh",
-        background: "#f6f7f9",
-        color: "#172033",
-        padding: "20px",
-      }}
-    >
-      <div
-        style={{
-          maxWidth: "1400px",
-          margin: "0 auto",
-        }}
-      >
-        {/* HEADER */}
-        <header
-          style={{
-            display: "flex",
-            justifyContent: "space-between",
-            alignItems: "center",
-            flexWrap: "wrap",
-            gap: "16px",
-            marginBottom: "24px",
-          }}
-        >
-          <div>
-            <h1 style={{ margin: 0, fontSize: "28px" }}>
-              ShopTuch Admin
-            </h1>
-            <p style={{ margin: "6px 0 0", color: "#64748b" }}>
-              Manage your store, products and orders
-            </p>
-          </div>
-
-          <Link
-            to="/"
-            style={{
-              ...buttonStyle,
-              textDecoration: "none",
-              background: "#fff",
-              color: "#172033",
-              border: "1px solid #dbe1e8",
-            }}
-          >
-            View Store
-          </Link>
-        </header>
-
-        {/* NOTIFICATIONS */}
-        {message && (
-          <div
-            style={{
-              padding: "12px 16px",
-              marginBottom: "16px",
-              background: "#ecfdf5",
-              color: "#047857",
-              borderRadius: "10px",
-            }}
-          >
-            {message}
-          </div>
-        )}
-
-        {error && (
-          <div
-            style={{
-              padding: "12px 16px",
-              marginBottom: "16px",
-              background: "#fef2f2",
-              color: "#b91c1c",
-              borderRadius: "10px",
-            }}
-          >
-            {error}
-          </div>
-        )}
-
-        {!isSupabaseConfigured && (
-          <div
-            style={{
-              padding: "14px",
-              marginBottom: "18px",
-              background: "#fff7ed",
-              color: "#9a3412",
-              borderRadius: "10px",
-            }}
-          >
-            Supabase is not configured. Connect your Supabase project first.
-          </div>
-        )}
-
-        {/* NAVIGATION */}
-        <nav
-          style={{
-            display: "flex",
-            flexWrap: "wrap",
-            gap: "8px",
-            marginBottom: "24px",
-          }}
-        >
-          {tabs.map((item) => (
-            <button
-              key={item.id}
-              type="button"
-              onClick={() => setTab(item.id)}
-              style={{
-                ...buttonStyle,
-                background: tab === item.id ? "#172033" : "#fff",
-                color: tab === item.id ? "#fff" : "#334155",
-                border:
-                  tab === item.id
-                    ? "1px solid #172033"
-                    : "1px solid #dbe1e8",
-              }}
-            >
-              {item.label}
-            </button>
-          ))}
-        </nav>
-
-        {/* OVERVIEW */}
-        {tab === "overview" && (
-          <section>
-            <h2 style={{ marginTop: 0 }}>Store Overview</h2>
-
-            <div
-              style={{
-                display: "grid",
-                gridTemplateColumns:
-                  "repeat(auto-fit, minmax(180px, 1fr))",
-                gap: "16px",
-              }}
-            >
-              {[
-                {
-                  label: "Total Products",
-                  value: products.length,
-                },
-                {
-                  label: "Active Products",
-                  value: products.filter((p) => p.is_active).length,
-                },
-                {
-                  label: "Total Orders",
-                  value: orders.length,
-                },
-                {
-                  label: "Categories",
-                  value: categories.length,
-                },
-              ].map((item) => (
-                <div
-                  key={item.label}
-                  style={{
-                    background: "#fff",
-                    border: "1px solid #e2e8f0",
-                    borderRadius: "14px",
-                    padding: "22px",
-                  }}
-                >
-                  <p style={{ margin: 0, color: "#64748b" }}>
-                    {item.label}
-                  </p>
-                  <h2 style={{ margin: "10px 0 0", fontSize: "30px" }}>
-                    {item.value}
-                  </h2>
-                </div>
-              ))}
-            </div>
-          </section>
-        )}
-
-        {/* PRODUCTS */}
-        {tab === "products" && (
-          <section>
-            <div
-              style={{
-                display: "flex",
-                justifyContent: "space-between",
-                alignItems: "center",
-                flexWrap: "wrap",
-                gap: "12px",
-                marginBottom: "20px",
-              }}
-            >
-              <div>
-                <h2 style={{ margin: 0 }}>Products</h2>
-                <p style={{ color: "#64748b", margin: "6px 0 0" }}>
-                  Create and manage your store products
-                </p>
-              </div>
-
-              <button
-                type="button"
-                onClick={() => {
-                  setEditingProduct(null);
-                  setNewProduct({ ...emptyProduct });
-                  setNewProductImages([]);
-                  setNewProductVariants([]);
-                }}
-                style={buttonStyle}
-              >
-                + Add Product
-              </button>
-            </div>
-
-            {/* CREATE PRODUCT FORM */}
-            {!editingProduct && (
-              <form
-                onSubmit={createProduct}
-                style={{
-                  background: "#fff",
-                  border: "1px solid #e2e8f0",
-                  borderRadius: "14px",
-                  padding: "20px",
-                  marginBottom: "24px",
-                }}
-              >
-                <h3 style={{ marginTop: 0 }}>Product Information</h3>
-
-                <div
-                  style={{
-                    display: "grid",
-                    gridTemplateColumns:
-                      "repeat(auto-fit, minmax(240px, 1fr))",
-                    gap: "16px",
-                  }}
-                >
-                  <label>
-                    <span>Product Name *</span>
-                    <input
-                      required
-                      value={newProduct.name}
-                      onChange={(e) =>
-                        updateNewProduct("name", e.target.value)
-                      }
-                      placeholder="Example: Premium Cotton T-Shirt"
-                      style={inputStyle}
-                    />
-                  </label>
-
-                  <label>
-                    <span>URL Slug</span>
-                    <input
-                      value={newProduct.slug}
-                      onChange={(e) =>
-                        updateNewProduct("slug", e.target.value)
-                      }
-                      placeholder="premium-cotton-t-shirt"
-                      style={inputStyle}
-                    />
-                  </label>
-
-                  <label>
-                    <span>SKU</span>
-                    <input
-                      value={newProduct.sku}
-                      onChange={(e) =>
-                        updateNewProduct("sku", e.target.value)
-                      }
-                      placeholder="ST-TSHIRT-001"
-                      style={inputStyle}
-                    />
-                  </label>
-
-                  <label>
-                    <span>Vendor / Brand</span>
-                    <input
-                      value={newProduct.vendor}
-                      onChange={(e) =>
-                        updateNewProduct("vendor", e.target.value)
-                      }
-                      placeholder="ShopTuch"
-                      style={inputStyle}
-                    />
-                  </label>
-
-                  <label>
-                    <span>Product Type</span>
-                    <input
-                      value={newProduct.product_type}
-                      onChange={(e) =>
-                        updateNewProduct("product_type", e.target.value)
-                      }
-                      placeholder="T-Shirt, Dress, Shoes..."
-                      style={inputStyle}
-                    />
-                  </label>
-
-                  <label>
-                    <span>Category</span>
-                    <select
-                      value={newProduct.category_id}
-                      onChange={(e) =>
-                        updateNewProduct("category_id", e.target.value)
-                      }
-                      style={inputStyle}
-                    >
-                      <option value="">Select category</option>
-                      {categories.map((category) => (
-                        <option key={category.id} value={category.id}>
-                          {category.name}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-
-                  <label>
-                    <span>Regular Price *</span>
-                    <input
-                      required
-                      type="number"
-                      min="0"
-                      step="0.01"
-                      value={newProduct.regular_price}
-                      onChange={(e) =>
-                        updateNewProduct("regular_price", e.target.value)
-                      }
-                      placeholder="100"
-                      style={inputStyle}
-                    />
-                  </label>
-
-                  <label>
-                    <span>Sale Price</span>
-                    <input
-                      type="number"
-                      min="0"
-                      step="0.01"
-                      value={newProduct.sale_price}
-                      onChange={(e) =>
-                        updateNewProduct("sale_price", e.target.value)
-                      }
-                      placeholder="80"
-                      style={inputStyle}
-                    />
-                  </label>
-
-                  <label>
-                    <span>Publishing Status</span>
-                    <select
-                      value={newProduct.status}
-                      onChange={(e) =>
-                        updateNewProduct("status", e.target.value)
-                      }
-                      style={inputStyle}
-                    >
-                      <option value="draft">Draft</option>
-                      <option value="active">Active</option>
-                      <option value="archived">Archived</option>
-                    </select>
-                  </label>
-                </div>
-
-                <label style={{ display: "block", marginTop: "16px" }}>
-                  <span>Description</span>
-                  <textarea
-                    rows={5}
-                    value={newProduct.description}
-                    onChange={(e) =>
-                      updateNewProduct("description", e.target.value)
-                    }
-                    placeholder="Write detailed product description..."
-                    style={{
-                      ...inputStyle,
-                      width: "100%",
-                      resize: "vertical",
-                    }}
-                  />
-                </label>
-
-                <label style={{ display: "block", marginTop: "16px" }}>
-                  <span>Product Tags (comma separated)</span>
-                  <input
-                    value={newProduct.tags}
-                    onChange={(e) =>
-                      updateNewProduct("tags", e.target.value)
-                    }
-                    placeholder="men, cotton, casual, summer"
-                    style={inputStyle}
-                  />
-                </label>
-
-                {/* SEO */}
-                <div
-                  style={{
-                    marginTop: "24px",
-                    padding: "16px",
-                    background: "#f8fafc",
-                    borderRadius: "12px",
-                  }}
-                >
-                  <h3 style={{ marginTop: 0 }}>Search Engine Listing (SEO)</h3>
-
-                  <label style={{ display: "block", marginBottom: "14px" }}>
-                    <span>SEO Title</span>
-                    <input
-                      value={newProduct.seo_title}
-                      onChange={(e) =>
-                        updateNewProduct("seo_title", e.target.value)
-                      }
-                      placeholder="SEO title"
-                      style={inputStyle}
-                    />
-                  </label>
-
-                  <label style={{ display: "block" }}>
-                    <span>SEO Meta Description</span>
-                    <textarea
-                      rows={3}
-                      value={newProduct.seo_description}
-                      onChange={(e) =>
-                        updateNewProduct("seo_description", e.target.value)
-                      }
-                      placeholder="Write a search engine description..."
-                      style={{
-                        ...inputStyle,
-                        width: "100%",
-                      }}
-                    />
-                  </label>
-                </div>
-
-                {/* PRODUCT IMAGES */}
-                <div style={{ marginTop: "24px" }}>
-                  <h3>Product Media</h3>
-                  <p style={{ color: "#64748b" }}>
-                    Add multiple product image URLs. The first image will be
-                    the primary image.
-                  </p>
-
-                  <div
-                    style={{
-                      display: "flex",
-                      flexWrap: "wrap",
-                      gap: "8px",
-                    }}
-                  >
-                    <input
-                      value={newProductImageInput}
-                      onChange={(e) =>
-                        setNewProductImageInput(e.target.value)
-                      }
-                      placeholder="Paste image URL"
-                      style={{ ...inputStyle, flex: 1, minWidth: "180px" }}
-                    />
-
-                    <button
-                      type="button"
-                      onClick={addNewProductImage}
-                      style={buttonStyle}
-                    >
-                      Add Image
-                    </button>
-                  </div>
-
-                  <div
-                    style={{
-                      display: "grid",
-                      gridTemplateColumns:
-                        "repeat(auto-fill, minmax(120px, 1fr))",
-                      gap: "12px",
-                      marginTop: "16px",
-                    }}
-                  >
-                    {newProductImages.map((url, index) => (
-                      <div
-                        key={`${url}-${index}`}
-                        style={{
-                          border: "1px solid #e2e8f0",
-                          borderRadius: "10px",
-                          padding: "8px",
-                        }}
-                      >
-                        <img
-                          src={url}
-                          alt={`Product image ${index + 1}`}
-                          style={{
-                            width: "100%",
-                            height: "110px",
-                            objectFit: "cover",
-                            borderRadius: "6px",
-                          }}
-                        />
-
-                        <small>
-                          {index === 0 ? "Primary Image" : `Image ${index + 1}`}
-                        </small>
-
-                        <div
-                          style={{
-                            display: "flex",
-                            gap: "4px",
-                            marginTop: "8px",
-                          }}
-                        >
-                          <button
-                            type="button"
-                            onClick={() => moveNewProductImage(index, -1)}
-                            style={buttonStyle}
-                          >
-                            ←
-                          </button>
-
-                          <button
-                            type="button"
-                            onClick={() => moveNewProductImage(index, 1)}
-                            style={buttonStyle}
-                          >
-                            →
-                          </button>
-
-                          <button
-                            type="button"
-                            onClick={() => removeNewProductImage(index)}
-                            style={{
-                              ...buttonStyle,
-                              background: "#fee2e2",
-                              color: "#991b1b",
-                            }}
-                          >
-                            ×
-                          </button>
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-
-                {/* VARIANTS */}
-                <div style={{ marginTop: "24px" }}>
-                  <div
-                    style={{
-                      display: "flex",
-                      justifyContent: "space-between",
-                      alignItems: "center",
-                      flexWrap: "wrap",
-                      gap: "10px",
-                    }}
-                  >
-                    <h3>Variants & Inventory</h3>
-
-                    <button
-                      type="button"
-                      onClick={addNewProductVariant}
-                      style={buttonStyle}
-                    >
-                      + Add Variant
-                    </button>
-                  </div>
-
-                  {newProductVariants.map((variant, index) => (
-                    <div
-                      key={index}
-                      style={{
-                        display: "grid",
-                        gridTemplateColumns:
-                          "repeat(auto-fit, minmax(130px, 1fr))",
-                        gap: "10px",
-                        padding: "14px",
-                        marginTop: "12px",
-                        border: "1px solid #e2e8f0",
-                        borderRadius: "10px",
-                      }}
-                    >
-                      <input
-                        value={variant.size}
-                        onChange={(e) =>
-                          updateNewProductVariant(
-                            index,
-                            "size",
-                            e.target.value
-                          )
-                        }
-                        placeholder="Size (S, M, L)"
-                        style={inputStyle}
-                      />
-
-                      <input
-                        value={variant.color}
-                        onChange={(e) =>
-                          updateNewProductVariant(
-                            index,
-                            "color",
-                            e.target.value
-                          )
-                        }
-                        placeholder="Color"
-                        style={inputStyle}
-                      />
-
-                      <input
-                        value={variant.sku}
-                        onChange={(e) =>
-                          updateNewProductVariant(
-                            index,
-                            "sku",
-                            e.target.value
-                          )
-                        }
-                        placeholder="Variant SKU"
-                        style={inputStyle}
-                      />
-
-                      <input
-                        type="number"
-                        min="0"
-                        step="0.01"
-                        value={variant.price}
-                        onChange={(e) =>
-                          updateNewProductVariant(
-                            index,
-                            "price",
-                            e.target.value
-                          )
-                        }
-                        placeholder="Price override"
-                        style={inputStyle}
-                      />
-
-                      <input
-                        type="number"
-                        min="0"
-                        value={variant.quantity}
-                        onChange={(e) =>
-                          updateNewProductVariant(
-                            index,
-                            "quantity",
-                            e.target.value
-                          )
-                        }
-                        placeholder="Stock quantity"
-                        style={inputStyle}
-                      />
-
-                      <button
-                        type="button"
-                        onClick={() => removeNewProductVariant(index)}
-                        style={{
-                          ...buttonStyle,
-                          background: "#fee2e2",
-                          color: "#991b1b",
-                        }}
-                      >
-                        Remove
-                      </button>
-                    </div>
-                  ))}
-                </div>
-
-                <div
-                  style={{
-                    display: "flex",
-                    justifyContent: "flex-end",
-                    gap: "10px",
-                    flexWrap: "wrap",
-                    marginTop: "28px",
-                  }}
-                >
-                  <button
-                    type="submit"
-                    disabled={busy}
-                    style={{
-                      ...buttonStyle,
-                      opacity: busy ? 0.6 : 1,
-                    }}
-                  >
-                    {busy
-                      ? "Saving..."
-                      : newProduct.status === "active"
-                        ? "Save & Publish Product"
-                        : "Save Product"}
-                  </button>
-                </div>
-              </form>
-            )}
-
-            {/* PRODUCT LIST */}
-            <div
-              style={{
-                background: "#fff",
-                border: "1px solid #e2e8f0",
-                borderRadius: "14px",
-                padding: "20px",
-              }}
-            >
-              <h3 style={{ marginTop: 0 }}>Product Catalogue</h3>
-
-              {products.length === 0 ? (
-                <p style={{ color: "#64748b" }}>
-                  No products found. Add your first product above.
-                </p>
-              ) : (
-                <div style={{ overflowX: "auto" }}>
-                  <table
-                    style={{
-                      width: "100%",
-                      borderCollapse: "collapse",
-                      minWidth: "650px",
-                    }}
-                  >
-                    <thead>
-                      <tr style={{ textAlign: "left" }}>
-                        <th style={{ padding: "12px" }}>Product</th>
-                        <th style={{ padding: "12px" }}>SKU</th>
-                        <th style={{ padding: "12px" }}>Price</th>
-                        <th style={{ padding: "12px" }}>Status</th>
-                        <th style={{ padding: "12px" }}>Actions</th>
-                      </tr>
-                    </thead>
-
-                    <tbody>
-                      {products.map((product) => (
-                        <tr
-                          key={product.id}
-                          style={{
-                            borderTop: "1px solid #e2e8f0",
-                          }}
-                        >
-                          <td style={{ padding: "12px" }}>
-                            <strong>{product.name}</strong>
-                            <div
-                              style={{
-                                fontSize: "12px",
-                                color: "#64748b",
-                              }}
-                            >
-                              /{product.slug}
-                            </div>
-                          </td>
-
-                          <td style={{ padding: "12px" }}>
-                            {product.sku || "—"}
-                          </td>
-
-                          <td style={{ padding: "12px" }}>
-                            {money(product.sale_price ?? product.regular_price)}
-                            {product.sale_price !== null && (
-                              <del
-                                style={{
-                                  display: "block",
-                                  color: "#94a3b8",
-                                  fontSize: "12px",
-                                }}
-                              >
-                                {money(product.regular_price)}
-                              </del>
-                            )}
-                          </td>
-
-                          <td style={{ padding: "12px" }}>
-                            <span
-                              style={{
-                                padding: "5px 9px",
-                                borderRadius: "20px",
-                                background: product.is_active
-                                  ? "#dcfce7"
-                                  : "#f1f5f9",
-                                color: product.is_active
-                                  ? "#166534"
-                                  : "#475569",
-                                fontSize: "12px",
-                              }}
-                            >
-                              {product.is_active ? "Active" : "Inactive"}
-                            </span>
-                          </td>
-
-                          <td style={{ padding: "12px" }}>
-                            <div
-                              style={{
-                                display: "flex",
-                                gap: "6px",
-                                flexWrap: "wrap",
-                              }}
-                            >
-                              <button
-                                type="button"
-                                onClick={() => openProductEditor(product)}
-                                style={buttonStyle}
-                              >
-                                Edit
-                              </button>
-
-                              <button
-                                type="button"
-                                onClick={() => toggleProduct(product)}
-                                style={{
-                                  ...buttonStyle,
-                                  background: product.is_active
-                                    ? "#fee2e2"
-                                    : "#dcfce7",
-                                  color: product.is_active
-                                    ? "#991b1b"
-                                    : "#166534",
-                                }}
-                              >
-                                {product.is_active ? "Deactivate" : "Publish"}
-                              </button>
-                            </div>
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              )}
-            </div>
-          </section>
-        )}
-
-        {/* PRODUCT EDITOR */}
-        {tab === "products" && editingProduct && (
-          <section
-            style={{
-              background: "#fff",
-              border: "1px solid #e2e8f0",
-              borderRadius: "14px",
-              padding: "20px",
-              marginTop: "24px",
-            }}
-          >
-            <div
-              style={{
-                display: "flex",
-                justifyContent: "space-between",
-                alignItems: "center",
-                flexWrap: "wrap",
-                gap: "12px",
-              }}
-            >
-              <div>
-                <h2 style={{ margin: 0 }}>Edit Product</h2>
-                <p style={{ color: "#64748b" }}>
-                  Update product information, media and variants
-                </p>
-              </div>
-
-              <button
-                type="button"
-                onClick={() => setEditingProduct(null)}
-                style={{
-                  ...buttonStyle,
-                  background: "#f1f5f9",
-                  color: "#334155",
-                }}
-              >
-                Close Editor
-              </button>
-            </div>
-
-            <form onSubmit={saveProductEditor}>
-              <div
-                style={{
-                  display: "grid",
-                  gridTemplateColumns:
-                    "repeat(auto-fit, minmax(220px, 1fr))",
-                  gap: "14px",
-                  marginTop: "20px",
-                }}
-              >
-                <label>
-                  Product Name
-                  <input
-                    required
-                    value={editingProduct.name}
-                    onChange={(e) =>
-                      setEditingProduct({
-                        ...editingProduct,
-                        name: e.target.value,
-                      })
-                    }
-                    style={inputStyle}
-                  />
-                </label>
-
-                <label>
-                  URL Slug
-                  <input
-                    value={editingProduct.slug}
-                    onChange={(e) =>
-                      setEditingProduct({
-                        ...editingProduct,
-                        slug: e.target.value,
-                      })
-                    }
-                    style={inputStyle}
-                  />
-                </label>
-
-                <label>
-                  SKU
-                  <input
-                    value={editingProduct.sku}
-                    onChange={(e) =>
-                      setEditingProduct({
-                        ...editingProduct,
-                        sku: e.target.value,
-                      })
-                    }
-                    style={inputStyle}
-                  />
-                </label>
-
-                <label>
-                  Vendor / Brand
-                  <input
-                    value={editingProduct.vendor}
-                    onChange={(e) =>
-                      setEditingProduct({
-                        ...editingProduct,
-                        vendor: e.target.value,
-                      })
-                    }
-                    style={inputStyle}
-                  />
-                </label>
-
-                <label>
-                  Product Type
-                  <input
-                    value={editingProduct.product_type}
-                    onChange={(e) =>
-                      setEditingProduct({
-                        ...editingProduct,
-                        product_type: e.target.value,
-                      })
-                    }
-                    style={inputStyle}
-                  />
-                </label>
-
-                <label>
-                  Category
-                  <select
-                    value={editingProduct.category_id}
-                    onChange={(e) =>
-                      setEditingProduct({
-                        ...editingProduct,
-                        category_id: e.target.value,
-                      })
-                    }
-                    style={inputStyle}
-                  >
-                    <option value="">Select category</option>
-                    {categories.map((category) => (
-                      <option key={category.id} value={category.id}>
-                        {category.name}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-
-                <label>
-                  Regular Price
-                  <input
-                    type="number"
-                    min="0"
-                    step="0.01"
-                    value={editingProduct.regular_price}
-                    onChange={(e) =>
-                      setEditingProduct({
-                        ...editingProduct,
-                        regular_price: e.target.value,
-                      })
-                    }
-                    style={inputStyle}
-                  />
-                </label>
-
-                <label>
-                  Sale Price
-                  <input
-                    type="number"
-                    min="0"
-                    step="0.01"
-                    value={editingProduct.sale_price}
-                    onChange={(e) =>
-                      setEditingProduct({
-                        ...editingProduct,
-                        sale_price: e.target.value,
-                      })
-                    }
-                    style={inputStyle}
-                  />
-                </label>
-
-                <label>
-                  Status
-                  <select
-                    value={editingProduct.status}
-                    onChange={(e) =>
-                      setEditingProduct({
-                        ...editingProduct,
-                        status: e.target.value as ProductStatus,
-                      })
-                    }
-                    style={inputStyle}
-                  >
-                    <option value="draft">Draft</option>
-                    <option value="active">Active</option>
-                    <option value="archived">Archived</option>
-                  </select>
-                </label>
-              </div>
-
-              <label style={{ display: "block", marginTop: "16px" }}>
-                Description
-                <textarea
-                  rows={5}
-                  value={editingProduct.description}
-                  onChange={(e) =>
-                    setEditingProduct({
-                      ...editingProduct,
-                      description: e.target.value,
-                    })
-                  }
-                  style={{
-                    ...inputStyle,
-                    width: "100%",
-                  }}
-                />
-              </label>
-
-              <label style={{ display: "block", marginTop: "16px" }}>
-                Tags
-                <input
-                  value={editingProduct.tags}
-                  onChange={(e) =>
-                    setEditingProduct({
-                      ...editingProduct,
-                      tags: e.target.value,
-                    })
-                  }
-                  placeholder="men, cotton, casual"
-                  style={inputStyle}
-                />
-              </label>
-
-              <h3 style={{ marginTop: "24px" }}>SEO Settings</h3>
-
-              <label style={{ display: "block" }}>
-                SEO Title
-                <input
-                  value={editingProduct.seo_title}
-                  onChange={(e) =>
-                    setEditingProduct({
-                      ...editingProduct,
-                      seo_title: e.target.value,
-                    })
-                  }
-                  style={inputStyle}
-                />
-              </label>
-
-              <label style={{ display: "block", marginTop: "12px" }}>
-                SEO Description
-                <textarea
-                  rows={3}
-                  value={editingProduct.seo_description}
-                  onChange={(e) =>
-                    setEditingProduct({
-                      ...editingProduct,
-                      seo_description: e.target.value,
-                    })
-                  }
-                  style={{
-                    ...inputStyle,
-                    width: "100%",
-                  }}
-                />
-              </label>
-
-              <button
-                type="submit"
-                disabled={busy}
-                style={{
-                  ...buttonStyle,
-                  marginTop: "18px",
-                  opacity: busy ? 0.6 : 1,
-                }}
-              >
-                {busy ? "Saving..." : "Save Product Changes"}
-              </button>
-            </form>
-
-            {/* PRODUCT GALLERY */}
-            <div
-              style={{
-                borderTop: "1px solid #e2e8f0",
-                marginTop: "28px",
-                paddingTop: "20px",
-              }}
-            >
-              <h3>Product Gallery</h3>
-
-              <div
-                style={{
-                  display: "flex",
-                  flexWrap: "wrap",
-                  gap: "8px",
-                }}
-              >
-                <input
-                  value={newImageUrl}
-                  onChange={(e) => setNewImageUrl(e.target.value)}
-                  placeholder="Paste image URL"
-                  style={{ ...inputStyle, flex: 1, minWidth: "180px" }}
-                />
-
-                <button
-                  type="button"
-                  onClick={async () => {
-                    await addProductImage(newImageUrl);
-                    setNewImageUrl("");
-                  }}
-                  style={buttonStyle}
-                >
-                  Add Image
-                </button>
-              </div>
-
-              <div
-                style={{
-                  display: "grid",
-                  gridTemplateColumns:
-                    "repeat(auto-fill, minmax(130px, 1fr))",
-                  gap: "12px",
-                  marginTop: "16px",
-                }}
-              >
-                {productImages.map((image, index) => (
-                  <div
-                    key={image.id}
-                    style={{
-                      border: "1px solid #e2e8f0",
-                      borderRadius: "10px",
-                      padding: "8px",
-                    }}
-                  >
-                    {image.media_type === "video" ? (
-                      <video
-                        src={image.url}
-                        controls
-                        style={{
-                          width: "100%",
-                          height: "110px",
-                          objectFit: "cover",
-                        }}
-                      />
-                    ) : (
-                      <img
-                        src={image.url}
-                        alt={image.alt || editingProduct.name}
-                        style={{
-                          width: "100%",
-                          height: "110px",
-                          objectFit: "cover",
-                          borderRadius: "6px",
-                        }}
-                      />
-                    )}
-
-                    <small>
-                      {index === 0 ? "Primary Image" : `Image ${index + 1}`}
-                    </small>
-
-                    <div
-                      style={{
-                        display: "flex",
-                        gap: "5px",
-                        marginTop: "8px",
-                      }}
-                    >
-                      <button
-                        type="button"
-                        onClick={() => moveProductImage(image.id, -1)}
-                        style={buttonStyle}
-                      >
-                        ←
-                      </button>
-
-                      <button
-                        type="button"
-                        onClick={() => moveProductImage(image.id, 1)}
-                        style={buttonStyle}
-                      >
-                        →
-                      </button>
-
-                      <button
-                        type="button"
-                        onClick={() => deleteProductImage(image.id)}
-                        style={{
-                          ...buttonStyle,
-                          background: "#fee2e2",
-                          color: "#991b1b",
-                        }}
-                      >
-                        Delete
-                      </button>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </div>
-
-            {/* VARIANT EDITOR */}
-            <div
-              style={{
-                borderTop: "1px solid #e2e8f0",
-                marginTop: "28px",
-                paddingTop: "20px",
-              }}
-            >
-              <div
-                style={{
-                  display: "flex",
-                  justifyContent: "space-between",
-                  alignItems: "center",
-                  flexWrap: "wrap",
-                  gap: "10px",
-                }}
-              >
-                <h3>Variants & Inventory</h3>
-
-                <button
-                  type="button"
-                  onClick={addProductVariant}
-                  style={buttonStyle}
-                >
-                  + Add Variant
-                </button>
-              </div>
-
-              {productVariants.length === 0 && (
-                <p style={{ color: "#64748b" }}>
-                  No variants found. Add a variant to manage stock.
-                </p>
-              )}
-
-              {productVariants.map((variant) => (
-                <div
-                  key={variant.id}
-                  style={{
-                    border: "1px solid #e2e8f0",
-                    borderRadius: "10px",
-                    padding: "14px",
-                    marginTop: "12px",
-                  }}
-                >
-                  {editingVariantId === variant.id ? (
-                    <>
-                      <div
-                        style={{
-                          display: "grid",
-                          gridTemplateColumns:
-                            "repeat(auto-fit, minmax(130px, 1fr))",
-                          gap: "10px",
-                        }}
-                      >
-                        <input
-                          value={editingVariant.sku}
-                          onChange={(e) =>
-                            setEditingVariant({
-                              ...editingVariant,
-                              sku: e.target.value,
-                            })
-                          }
-                          placeholder="SKU"
-                          style={inputStyle}
-                        />
-
-                        <input
-                          value={editingVariant.size}
-                          onChange={(e) =>
-                            setEditingVariant({
-                              ...editingVariant,
-                              size: e.target.value,
-                            })
-                          }
-                          placeholder="Size"
-                          style={inputStyle}
-                        />
-
-                        <input
-                          value={editingVariant.color}
-                          onChange={(e) =>
-                            setEditingVariant({
-                              ...editingVariant,
-                              color: e.target.value,
-                            })
-                          }
-                          placeholder="Color"
-                          style={inputStyle}
-                        />
-
-                        <input
-                          type="number"
-                          min="0"
-                          step="0.01"
-                          value={editingVariant.price_override}
-                          onChange={(e) =>
-                            setEditingVariant({
-                              ...editingVariant,
-                              price_override: e.target.value,
-                            })
-                          }
-                          placeholder="Price override"
-                          style={inputStyle}
-                        />
-                      </div>
-
-                      <div
-                        style={{
-                          display: "flex",
-                          gap: "8px",
-                          marginTop: "10px",
-                        }}
-                      >
-                        <button
-                          type="button"
-                          onClick={() => saveVariantEdit(variant.id)}
-                          style={buttonStyle}
-                        >
-                          Save Variant
-                        </button>
-
-                        <button
-                          type="button"
-                          onClick={() => setEditingVariantId(null)}
-                          style={{
-                            ...buttonStyle,
-                            background: "#f1f5f9",
-                            color: "#334155",
-                          }}
-                        >
-                          Cancel
-                        </button>
-                      </div>
-                    </>
-                  ) : (
-                    <>
-                      <div
-                        style={{
-                          display: "flex",
-                          justifyContent: "space-between",
-                          flexWrap: "wrap",
-                          gap: "10px",
-                        }}
-                      >
-                        <div>
-                          <strong>
-                            {variant.size || "One Size"} /{" "}
-                            {variant.color || "Default"}
-                          </strong>
-                          <div
-                            style={{
-                              color: "#64748b",
-                              fontSize: "13px",
-                              marginTop: "4px",
-                            }}
-                          >
-                            SKU: {variant.sku || "—"} · Price:{" "}
-                            {variant.price_override !== null
-                              ? money(variant.price_override)
-                              : "Product price"}
-                          </div>
-                        </div>
-
-                        <button
-                          type="button"
-                          onClick={() => startEditingVariant(variant)}
-                          style={buttonStyle}
-                        >
-                          Edit
-                        </button>
-                      </div>
-                    </>
-                  )}
-
-                  <div
-                    style={{
-                      display: "flex",
-                      alignItems: "center",
-                      gap: "10px",
-                      flexWrap: "wrap",
-                      marginTop: "14px",
-                    }}
-                  >
-                    <label>
-                      Stock Quantity
-                      <input
-                        type="number"
-                        min="0"
-                        value={variant.quantity ?? 0}
-                        onChange={(e) => {
-                          const value = Number(e.target.value);
-
-                          setProductVariants((current) =>
-                            current.map((item) =>
-                              item.id === variant.id
-                                ? { ...item, quantity: value }
-                                : item
-                            )
-                          );
-                        }}
-                        onBlur={(e) =>
-                          updateVariantStock(
-                            variant.id,
-                            Number(e.target.value)
-                          )
-                        }
-                        style={{
-                          ...inputStyle,
-                          width: "120px",
-                        }}
-                      />
-                    </label>
-
-                    <button
-                      type="button"
-                      onClick={() =>
-                        toggleVariantStatus(
-                          variant.id,
-                          variant.is_active
-                        )
-                      }
-                      style={{
-                        ...buttonStyle,
-                        background: variant.is_active
-                          ? "#fee2e2"
-                          : "#dcfce7",
-                        color: variant.is_active ? "#991b1b" : "#166534",
-                      }}
-                    >
-                      {variant.is_active ? "Deactivate" : "Activate"}
-                    </button>
-                  </div>
-                </div>
-              ))}
-            </div>
-          </section>
-        )}
-
-        {/* ORDERS */}
-        {tab === "orders" && (
-          <section
-            style={{
-              background: "#fff",
-              border: "1px solid #e2e8f0",
-              borderRadius: "14px",
-              padding: "20px",
-            }}
-          >
-            <h2 style={{ marginTop: 0 }}>Orders</h2>
-
-            {orders.length === 0 ? (
-              <p>No orders found.</p>
-            ) : (
-              <div style={{ overflowX: "auto" }}>
-                <table
-                  style={{
-                    width: "100%",
-                    minWidth: "650px",
-                    borderCollapse: "collapse",
-                  }}
-                >
-                  <thead>
-                    <tr style={{ textAlign: "left" }}>
-                      <th style={{ padding: "12px" }}>Order</th>
-                      <th style={{ padding: "12px" }}>Customer</th>
-                      <th style={{ padding: "12px" }}>Total</th>
-                      <th style={{ padding: "12px" }}>Status</th>
-                      <th style={{ padding: "12px" }}>Update</th>
-                    </tr>
-                  </thead>
-
-                  <tbody>
-                    {orders.map((order: any) => (
-                      <tr
-                        key={order.id}
-                        style={{ borderTop: "1px solid #e2e8f0" }}
-                      >
-                        <td style={{ padding: "12px" }}>
-                          {order.order_number || order.id}
-                        </td>
-                        <td style={{ padding: "12px" }}>
-                          {order.customer_name ||
-                            order.email ||
-                            "Customer"}
-                        </td>
-                        <td style={{ padding: "12px" }}>
-                          {money(order.total_amount ?? order.total ?? 0)}
-                        </td>
-                        <td style={{ padding: "12px" }}>
-                          {order.status}
-                        </td>
-                        <td style={{ padding: "12px" }}>
-                          <select
-                            value={order.status}
-                            onChange={(e) =>
-                              updateOrder(order.id, e.target.value)
-                            }
-                            style={inputStyle}
-                          >
-                            {[
-                              "pending",
-                              "confirmed",
-                              "processing",
-                              "shipped",
-                              "delivered",
-                              "cancelled",
-                              "refunded",
-                            ].map((status) => (
-                              <option key={status} value={status}>
-                                {status}
-                              </option>
-                            ))}
-                          </select>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            )}
-          </section>
-        )}
-
-        {/* CATEGORIES */}
-        {tab === "categories" && (
-          <section
-            style={{
-              background: "#fff",
-              border: "1px solid #e2e8f0",
-              borderRadius: "14px",
-              padding: "20px",
-            }}
-          >
-            <h2 style={{ marginTop: 0 }}>Categories</h2>
-
-            <form
-              onSubmit={(e) => {
-                e.preventDefault();
-                const form = e.currentTarget;
-                const data = new FormData(form);
-
-                addCategory(
-                  String(data.get("name") || ""),
-                  String(data.get("slug") || ""),
-                  String(data.get("description") || "")
-                );
-
-                form.reset();
-              }}
-              style={{
-                display: "grid",
-                gridTemplateColumns:
-                  "repeat(auto-fit, minmax(180px, 1fr))",
-                gap: "10px",
-                marginBottom: "20px",
-              }}
-            >
-              <input
-                name="name"
-                required
-                placeholder="Category name"
-                style={inputStyle}
-              />
-              <input
-                name="slug"
-                placeholder="Category slug"
-                style={inputStyle}
-              />
-              <input
-                name="description"
-                placeholder="Description"
-                style={inputStyle}
-              />
-              <button type="submit" style={buttonStyle}>
-                Add Category
-              </button>
-            </form>
-
-            {categories.map((category) => (
-              <div
-                key={category.id}
-                style={{
-                  padding: "14px 0",
-                  borderTop: "1px solid #e2e8f0",
-                }}
-              >
-                <strong>{category.name}</strong>
-                <div style={{ color: "#64748b", fontSize: "13px" }}>
-                  {category.slug}
-                </div>
-              </div>
-            ))}
-          </section>
-        )}
-
-        {/* COUPONS */}
-        {tab === "coupons" && (
-          <section
-            style={{
-              background: "#fff",
-              border: "1px solid #e2e8f0",
-              borderRadius: "14px",
-              padding: "20px",
-            }}
-          >
-            <h2 style={{ marginTop: 0 }}>Coupons</h2>
-
-            <form
-              onSubmit={(e) => {
-                e.preventDefault();
-                const form = e.currentTarget;
-                const data = new FormData(form);
-
-                addCoupon(
-                  String(data.get("code") || ""),
-                  String(data.get("discount_type") || "percentage"),
-                  Number(data.get("discount_value") || 0)
-                );
-
-                form.reset();
-              }}
-              style={{
-                display: "grid",
-                gridTemplateColumns:
-                  "repeat(auto-fit, minmax(160px, 1fr))",
-                gap: "10px",
-                marginBottom: "20px",
-              }}
-            >
-              <input
-                name="code"
-                required
-                placeholder="Coupon code"
-                style={inputStyle}
-              />
-
-              <select
-                name="discount_type"
-                style={inputStyle}
-              >
-                <option value="percentage">Percentage</option>
-                <option value="fixed">Fixed Amount</option>
-              </select>
-
-              <input
-                name="discount_value"
-                required
-                type="number"
-                min="0.01"
-                step="0.01"
-                placeholder="Discount value"
-                style={inputStyle}
-              />
-
-              <button type="submit" style={buttonStyle}>
-                Create Coupon
-              </button>
-            </form>
-
-            {coupons.map((coupon: any) => (
-              <div
-                key={coupon.id}
-                style={{
-                  padding: "14px 0",
-                  borderTop: "1px solid #e2e8f0",
-                }}
-              >
-                <strong>{coupon.code}</strong>
-                <span style={{ color: "#64748b", marginLeft: "10px" }}>
-                  {coupon.discount_value} {coupon.discount_type}
-                </span>
-              </div>
-            ))}
-          </section>
-        )}
-
-        {/* BANNERS */}
-        {tab === "banners" && (
-          <section
-            style={{
-              background: "#fff",
-              border: "1px solid #e2e8f0",
-              borderRadius: "14px",
-              padding: "20px",
-            }}
-          >
-            <h2 style={{ marginTop: 0 }}>Banners</h2>
-
-            <form
-              onSubmit={(e) => {
-                e.preventDefault();
-                const form = e.currentTarget;
-                const data = new FormData(form);
-
-                addBanner(
-                  String(data.get("title") || ""),
-                  String(data.get("image_url") || ""),
-                  String(data.get("link_url") || "")
-                );
-
-                form.reset();
-              }}
-              style={{
-                display: "grid",
-                gridTemplateColumns:
-                  "repeat(auto-fit, minmax(180px, 1fr))",
-                gap: "10px",
-                marginBottom: "20px",
-              }}
-            >
-              <input
-                name="title"
-                placeholder="Banner title"
-                style={inputStyle}
-              />
-              <input
-                name="image_url"
-                required
-                placeholder="Banner image URL"
-                style={inputStyle}
-              />
-              <input
-                name="link_url"
-                placeholder="Banner link URL"
-                style={inputStyle}
-              />
-              <button type="submit" style={buttonStyle}>
-                Add Banner
-              </button>
-            </form>
-
-            <div
-              style={{
-                display: "grid",
-                gridTemplateColumns:
-                  "repeat(auto-fill, minmax(220px, 1fr))",
-                gap: "14px",
-              }}
-            >
-              {banners.map((banner: any) => (
-                <div
-                  key={banner.id}
-                  style={{
-                    border: "1px solid #e2e8f0",
-                    borderRadius: "10px",
-                    padding: "10px",
-                  }}
-                >
-                  <img
-                    src={banner.image_url}
-                    alt={banner.title || "Store banner"}
-                    style={{
-                      width: "100%",
-                      height: "130px",
-                      objectFit: "cover",
-                      borderRadius: "6px",
-                    }}
-                  />
-                  <strong>{banner.title || "Untitled Banner"}</strong>
-                </div>
-              ))}
-            </div>
-          </section>
-        )}
-
-        {/* SETTINGS */}
-        {tab === "settings" && (
-          <section
-            style={{
-              background: "#fff",
-              border: "1px solid #e2e8f0",
-              borderRadius: "14px",
-              padding: "20px",
-            }}
-          >
-            <h2 style={{ marginTop: 0 }}>Store Settings</h2>
-
-            <form
-              onSubmit={(e) => {
-                e.preventDefault();
-                const form = e.currentTarget;
-                const data = new FormData(form);
-
-                saveSetting(
-                  String(data.get("key") || ""),
-                  String(data.get("value") || "")
-                );
-
-                form.reset();
-              }}
-              style={{
-                display: "grid",
-                gridTemplateColumns:
-                  "repeat(auto-fit, minmax(180px, 1fr))",
-                gap: "10px",
-              }}
-            >
-              <input
-                name="key"
-                required
-                placeholder="Setting key"
-                style={inputStyle}
-              />
-              <input
-                name="value"
-                required
-                placeholder="Setting value"
-                style={inputStyle}
-              />
-              <button type="submit" style={buttonStyle}>
-                Save Setting
-              </button>
-            </form>
-          </section>
-        )}
-
-        {/* STAFF */}
-        {tab === "staff" && (
-          <section
-            style={{
-              background: "#fff",
-              border: "1px solid #e2e8f0",
-              borderRadius: "14px",
-              padding: "20px",
-            }}
-          >
-            <h2 style={{ marginTop: 0 }}>Staff Management</h2>
-
-            <form
-              onSubmit={(e) => {
-                e.preventDefault();
-                manageStaff(staffEmail, staffRole);
-              }}
-              style={{
-                display: "grid",
-                gridTemplateColumns:
-                  "repeat(auto-fit, minmax(180px, 1fr))",
-                gap: "10px",
-                marginBottom: "20px",
-              }}
-            >
-              <input
-                type="email"
-                required
-                value={staffEmail}
-                onChange={(e) => setStaffEmail(e.target.value)}
-                placeholder="Staff email"
-                style={inputStyle}
-              />
-
-              <select
-                value={staffRole}
-                onChange={(e) =>
-                  setStaffRole(e.target.value as StaffRole)
-                }
-                style={inputStyle}
-              >
-                <option value="store_manager">Store Manager</option>
-                <option value="product_manager">Product Manager</option>
-                <option value="order_manager">Order Manager</option>
-              </select>
-
-              <button type="submit" style={buttonStyle}>
-                Save Staff Access
-              </button>
-            </form>
-
-            {staff.map((member: any) => (
-              <div
-                key={member.id}
-                style={{
-                  padding: "14px 0",
-                  borderTop: "1px solid #e2e8f0",
-                }}
-              >
-                <strong>{member.email}</strong>
-                <div style={{ color: "#64748b", fontSize: "13px" }}>
-                  {member.role}
-                </div>
-              </div>
-            ))}
-          </section>
-        )}
-
-        {/* FOOTER */}
-        <footer
-          style={{
-            textAlign: "center",
-            color: "#94a3b8",
-            fontSize: "13px",
-            padding: "30px 10px",
-          }}
-        >
-          ShopTuch Admin Dashboard
-        </footer>
+  }
+  async function removeStaff(userId: string, role: Role) {
+    if (!window.confirm("Remove this role from the user?")) return;
+    await perform(async () => { const { error: e } = await db().from("user_roles").delete().eq("user_id", userId).eq("role", role); if (e) throw e; });
+  }
+
+  if (!isSupabaseConfigured || !supabase) {
+    return <main style={{ maxWidth: 900, margin: "40px auto", padding: 20 }}><h1>ShopTuch Admin</h1><Notice danger>Supabase is not configured. Check your project environment variables.</Notice><Link to="/">Back to store</Link></main>;
+  }
+
+  return <main style={{ maxWidth: 1280, margin: "0 auto", padding: "22px 16px 60px", color: "#171717", background: "#fafafa", minHeight: "100vh" }}>
+    <header style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, flexWrap: "wrap", marginBottom: 20 }}>
+      <div><div style={{ fontSize: 11, letterSpacing: ".16em", color: "#777" }}>SHOPTUCH COMMERCE</div><h1 style={{ margin: "5px 0", fontSize: 28 }}>Admin Dashboard</h1><div style={{ color: "#777", fontSize: 13 }}>Manage your store, products and orders</div></div>
+      <div style={{ display: "flex", gap: 8 }}><button style={secondary} onClick={() => void load()} disabled={busy}>Refresh</button><Link style={{ ...secondary, textDecoration: "none" }} to="/">View Store</Link></div>
+    </header>
+    {error && <Notice danger>{error}</Notice>}{message && <Notice>{message}</Notice>}
+    <nav style={{ display: "flex", gap: 7, overflowX: "auto", paddingBottom: 12, marginBottom: 12 }}>{tabs.map((item) => <button key={item.id} onClick={() => setTab(item.id)} style={{ ...secondary, whiteSpace: "nowrap", background: tab === item.id ? "#171717" : "#eee", color: tab === item.id ? "#fff" : "#171717" }}>{item.title}</button>)}</nav>
+    {busy && <div style={{ fontSize: 12, color: "#777", marginBottom: 10 }}>Working鈥�</div>}
+
+    {tab === "overview" && <section>
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(150px,1fr))", gap: 12, marginBottom: 18 }}>
+        {[["Products", products.length], ["Active products", products.filter((p) => p.is_active).length], ["Orders", orders.length], ["Categories", categories.length], ["Active coupons", coupons.filter((c) => c.is_active).length]].map(([name, value]) => <div key={name} style={panel}><div style={{ color: "#777", fontSize: 12 }}>{name}</div><strong style={{ display: "block", fontSize: 27, marginTop: 8 }}>{value}</strong></div>)}
       </div>
-    </div>
-  );
+      <div style={panel}><h2 style={{ marginTop: 0 }}>Recent orders</h2>{orders.slice(0, 8).map((order) => <div key={order.id} style={{ display: "flex", justifyContent: "space-between", gap: 10, borderTop: "1px solid #eee", padding: "12px 0", flexWrap: "wrap" }}><span>#{order.order_number} 路 {order.guest_email || "Registered customer"}</span><strong>{money(order.grand_total, order.currency)}</strong></div>)}{!orders.length && <p style={{ color: "#777" }}>No orders found yet.</p>}</div>
+    </section>}
+
+    {tab === "products" && <section>
+      <div style={panel}><h2 style={{ marginTop: 0 }}>{editingId ? "Edit product" : "Add a new product"}</h2>
+        <form onSubmit={saveProduct}>
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(220px,1fr))", gap: "0 14px" }}>
+            <Field title="Product name *" value={productForm.name} onChange={(v) => updateProduct("name", v)} />
+            <Field title="URL slug (optional)" value={productForm.slug} onChange={(v) => updateProduct("slug", v)} />
+            <Field title="SKU" value={productForm.sku} onChange={(v) => updateProduct("sku", v)} />
+            <Field title="Regular price *" type="number" value={productForm.regular_price} onChange={(v) => updateProduct("regular_price", v)} />
+            <Field title="Sale price" type="number" value={productForm.sale_price} onChange={(v) => updateProduct("sale_price", v)} />
+            <label style={label}>Category<select style={input} value={productForm.category_id} onChange={(e) => updateProduct("category_id", e.target.value)}><option value="">No category</option>{categories.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select></label>
+            <Field title="Vendor (saved in product specs)" value={productForm.vendor} onChange={(v) => updateProduct("vendor", v)} />
+            <Field title="Product type (saved in product specs)" value={productForm.product_type} onChange={(v) => updateProduct("product_type", v)} />
+            <Field title="Tags (comma separated)" value={productForm.tags} onChange={(v) => updateProduct("tags", v)} />
+            <Field title="Barcode (saved in product specs)" value={productForm.barcode} onChange={(v) => updateProduct("barcode", v)} />
+            <Field title="Cost per item (saved in product specs)" type="number" value={productForm.cost_per_item} onChange={(v) => updateProduct("cost_per_item", v)} />
+            <Field title="SEO title (saved in product specs)" value={productForm.seo_title} onChange={(v) => updateProduct("seo_title", v)} />
+          </div>
+          <label style={label}>Description<textarea style={{ ...input, minHeight: 90 }} value={productForm.description} onChange={(e) => updateProduct("description", e.target.value)} /></label>
+          <label style={label}>SEO description (saved in product specs)<textarea style={{ ...input, minHeight: 70 }} value={productForm.seo_description} onChange={(e) => updateProduct("seo_description", e.target.value)} /></label>
+          <div style={{ margin: "10px 0 16px" }}>
+            <Check title="Track quantity" checked={productForm.track_quantity} onChange={(v) => updateProduct("track_quantity", v)} />
+            <Check title="Active / published" checked={productForm.is_active} onChange={(v) => updateProduct("is_active", v)} />
+            <Check title="Featured" checked={productForm.is_featured} onChange={(v) => updateProduct("is_featured", v)} />
+            <Check title="Best seller" checked={productForm.is_best_seller} onChange={(v) => updateProduct("is_best_seller", v)} />
+            <Check title="New arrival" checked={productForm.is_new} onChange={(v) => updateProduct("is_new", v)} />
+            <Check title="Trending" checked={productForm.is_trending} onChange={(v) => updateProduct("is_trending", v)} />
+          </div>
+          {editingId && <div style={{ ...panel, background: "#fafafa" }}><h3 style={{ marginTop: 0 }}>Product gallery</h3><p style={{ color: "#777", fontSize: 12 }}>Add image URLs. Uploading files to Supabase Storage is not included in this screen.</p><div style={{ display: "flex", gap: 8 }}><input style={input} value={imageUrl} placeholder="https://..." onChange={(e) => setImageUrl(e.target.value)} /><button type="button" style={button} onClick={() => void addImage()}>Add image</button></div><div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(130px,1fr))", gap: 10, marginTop: 12 }}>{images.map((image) => <div key={image.id} style={{ border: "1px solid #ddd", borderRadius: 7, padding: 7 }}><img src={image.url} alt={image.alt} style={{ width: "100%", height: 100, objectFit: "contain" }} /><button type="button" style={{ ...secondary, width: "100%", marginTop: 5 }} onClick={() => void deleteImage(image.id)}>Delete</button></div>)}</div>
+            <h3>Variants & inventory</h3><div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(130px,1fr))", gap: 8 }}><input style={input} placeholder="SKU (auto if blank)" value={variantForm.sku} onChange={(e) => setVariantForm({ ...variantForm, sku: e.target.value })} /><input style={input} placeholder="Size" value={variantForm.size} onChange={(e) => setVariantForm({ ...variantForm, size: e.target.value })} /><input style={input} placeholder="Color" value={variantForm.color} onChange={(e) => setVariantForm({ ...variantForm, color: e.target.value })} /><input style={input} type="number" placeholder="Price override" value={variantForm.price_override} onChange={(e) => setVariantForm({ ...variantForm, price_override: e.target.value })} /><input style={input} type="number" placeholder="Quantity" value={variantForm.quantity} onChange={(e) => setVariantForm({ ...variantForm, quantity: e.target.value })} /><button type="button" style={button} onClick={() => void addVariant()}>Add variant</button></div>
+            {variants.map((v) => <div key={v.id} style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(100px,1fr))", gap: 7, alignItems: "center", borderTop: "1px solid #ddd", padding: "9px 0" }}><input style={input} value={v.sku} aria-label="Variant SKU" onChange={(e) => setVariants((list) => list.map((x) => x.id === v.id ? { ...x, sku: e.target.value } : x))} /><input style={input} value={v.size || ""} aria-label="Variant size" onChange={(e) => setVariants((list) => list.map((x) => x.id === v.id ? { ...x, size: e.target.value } : x))} /><input style={input} value={v.color || ""} aria-label="Variant color" onChange={(e) => setVariants((list) => list.map((x) => x.id === v.id ? { ...x, color: e.target.value } : x))} /><input style={input} type="number" value={v.price_override ?? ""} aria-label="Variant price" onChange={(e) => setVariants((list) => list.map((x) => x.id === v.id ? { ...x, price_override: e.target.value ? Number(e.target.value) : null } : x))} /><input style={input} type="number" value={v.quantity} aria-label="Variant quantity" onChange={(e) => setVariants((list) => list.map((x) => x.id === v.id ? { ...x, quantity: Number(e.target.value) } : x))} /><button type="button" style={button} onClick={() => void saveVariant(v)}>Save</button><button type="button" style={secondary} onClick={() => void deleteVariant(v.id)}>Delete</button></div>)}
+          </div>}
+          <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}><button type="submit" style={button} disabled={busy}>{editingId ? "Save product changes" : "Create product"}</button>{editingId && <button type="button" style={secondary} onClick={resetProduct}>Cancel editing</button>}</div>
+        </form>
+      </div>
+      <div style={panel}><h2 style={{ marginTop: 0 }}>Product catalogue ({products.length})</h2>{products.map((p) => <div key={p.id} style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, flexWrap: "wrap", borderTop: "1px solid #eee", padding: "12px 0" }}><div><strong>{p.name}</strong><div style={{ color: "#777", fontSize: 12 }}>{p.slug} 路 {money(p.sale_price ?? p.regular_price)} 路 {p.is_active ? "Published" : "Draft"}</div></div><div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}><button style={secondary} onClick={() => void startEdit(p)}>Edit</button><button style={secondary} onClick={() => void toggleProduct(p, "is_active")}>{p.is_active ? "Unpublish" : "Publish"}</button></div></div>)}{!products.length && <p>No products yet. Add your first product above.</p>}</div>
+    </section>}
+
+    {tab === "orders" && <section style={panel}><h2 style={{ marginTop: 0 }}>Orders ({orders.length})</h2>{orders.map((order) => <div key={order.id} style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(140px,1fr))", gap: 10, alignItems: "center", borderTop: "1px solid #eee", padding: "12px 0" }}><div><strong>#{order.order_number}</strong><div style={{ fontSize: 12, color: "#777" }}>{order.guest_email || "Customer account"}</div></div><div>{money(order.grand_total, order.currency)}<div style={{ fontSize: 12, color: "#777" }}>{order.payment_method} 路 {order.payment_status}</div></div><select style={input} value={order.status} onChange={(e) => void updateOrder(order, e.target.value)}>{["pending", "confirmed", "processing", "shipped", "delivered", "cancelled", "refunded"].map((s) => <option key={s}>{s}</option>)}</select><div style={{ fontSize: 12, color: "#777" }}>{new Date(order.created_at).toLocaleString()}</div></div>)}{!orders.length && <p>No orders yet.</p>}</section>}
+
+    {tab === "categories" && <section><div style={panel}><h2 style={{ marginTop: 0 }}>Add category</h2><form onSubmit={createCategory}><Field title="Category name *" value={newCategory.name} onChange={(v) => setNewCategory({ ...newCategory, name: v })} /><Field title="Slug (optional)" value={newCategory.slug} onChange={(v) => setNewCategory({ ...newCategory, slug: v })} /><Field title="Image URL" value={newCategory.image_url} onChange={(v) => setNewCategory({ ...newCategory, image_url: v })} /><label style={label}>Description<textarea style={input} value={newCategory.description} onChange={(e) => setNewCategory({ ...newCategory, description: e.target.value })} /></label><button style={button}>Create category</button></form></div><div style={panel}><h2 style={{ marginTop: 0 }}>Categories</h2>{categories.map((c) => <div key={c.id} style={{ display: "flex", justifyContent: "space-between", gap: 10, padding: "12px 0", borderTop: "1px solid #eee" }}><span>{c.name} <small style={{ color: "#777" }}>/{c.slug}</small></span><button style={secondary} onClick={() => void toggleCategory(c)}>{c.is_active ? "Deactivate" : "Activate"}</button></div>)}</div></section>}
+
+    {tab === "coupons" && <section><div style={panel}><h2 style={{ marginTop: 0 }}>Create coupon</h2><form onSubmit={createCoupon}><Field title="Coupon code *" value={couponForm.code} onChange={(v) => setCouponForm({ ...couponForm, code: v })} /><label style={label}>Discount type<select style={input} value={couponForm.type} onChange={(e) => setCouponForm({ ...couponForm, type: e.target.value as "percent" | "fixed" })}><option value="percent">Percentage</option><option value="fixed">Fixed amount</option></select></label><Field title="Discount value *" type="number" value={couponForm.value} onChange={(v) => setCouponForm({ ...couponForm, value: v })} /><Field title="Minimum subtotal" type="number" value={couponForm.min_subtotal} onChange={(v) => setCouponForm({ ...couponForm, min_subtotal: v })} /><Field title="Maximum uses" type="number" value={couponForm.max_uses} onChange={(v) => setCouponForm({ ...couponForm, max_uses: v })} /><Field title="Expiry date" type="date" value={couponForm.expires_at} onChange={(v) => setCouponForm({ ...couponForm, expires_at: v })} /><button style={button}>Create coupon</button></form></div><div style={panel}><h2 style={{ marginTop: 0 }}>Coupons</h2>{coupons.map((c) => <div key={c.id} style={{ display: "flex", justifyContent: "space-between", gap: 10, flexWrap: "wrap", borderTop: "1px solid #eee", padding: "12px 0" }}><span><strong>{c.code}</strong> 路 {c.type === "percent" ? `${c.value}%` : money(c.value)} 路 used {c.used_count}</span><button style={secondary} onClick={() => void toggleCoupon(c)}>{c.is_active ? "Deactivate" : "Activate"}</button></div>)}</div></section>}
+
+    {tab === "banners" && <section><div style={panel}><h2 style={{ marginTop: 0 }}>Add homepage banner</h2><form onSubmit={createBanner}><Field title="Image URL *" value={bannerForm.image_url} onChange={(v) => setBannerForm({ ...bannerForm, image_url: v })} /><Field title="Alt text *" value={bannerForm.alt} onChange={(v) => setBannerForm({ ...bannerForm, alt: v })} /><Field title="Link URL" value={bannerForm.link_url} onChange={(v) => setBannerForm({ ...bannerForm, link_url: v })} /><Field title="Sort order" type="number" value={bannerForm.sort_order} onChange={(v) => setBannerForm({ ...bannerForm, sort_order: v })} /><button style={button}>Add banner</button></form></div><div style={panel}><h2 style={{ marginTop: 0 }}>Banners</h2>{banners.map((b) => <div key={b.id} style={{ display: "grid", gridTemplateColumns: "110px 1fr auto", gap: 12, alignItems: "center", borderTop: "1px solid #eee", padding: "12px 0" }}><img src={b.image_url} alt={b.alt} style={{ width: 110, height: 65, objectFit: "cover", borderRadius: 5 }} /><div><strong>{b.alt}</strong><div style={{ fontSize: 12, color: "#777" }}>Order: {b.sort_order}</div></div><button style={secondary} onClick={() => void toggleBanner(b)}>{b.is_active ? "Deactivate" : "Activate"}</button></div>)}</div></section>}
+
+    {tab === "settings" && <section style={panel}><h2 style={{ marginTop: 0 }}>Store settings</h2><p style={{ fontSize: 13, color: "#777" }}>Save settings as valid JSONB. Existing keys are updated; new keys are created.</p><form onSubmit={saveSetting}><Field title="Setting key" value={settingKey} onChange={setSettingKey} /><label style={label}>JSON value<textarea style={{ ...input, minHeight: 220, fontFamily: "monospace" }} value={settingValue} onChange={(e) => setSettingValue(e.target.value)} /></label><button style={button}>Save settings</button></form></section>}
+
+    {tab === "staff" && isSuper && <section><div style={panel}><h2 style={{ marginTop: 0 }}>Grant staff role</h2><p style={{ color: "#777", fontSize: 13 }}>The database has no staff email table. Enter the user's Supabase Auth UUID, not their email address.</p><form onSubmit={addStaff}><Field title="Supabase Auth user UUID" value={staffUserId} onChange={setStaffUserId} /><label style={label}>Role<select style={input} value={staffRole} onChange={(e) => setStaffRole(e.target.value as Role)}><option value="store_manager">Store manager</option><option value="product_manager">Product manager</option><option value="order_manager">Order manager</option></select></label><button style={button}>Grant role</button></form></div><div style={panel}><h2 style={{ marginTop: 0 }}>Assigned roles</h2>{staff.map((item) => <div key={`${item.user_id}-${item.role}`} style={{ display: "flex", justifyContent: "space-between", gap: 10, flexWrap: "wrap", padding: "10px 0", borderTop: "1px solid #eee" }}><span>{item.user_id} 路 {item.role}</span><button style={secondary} onClick={() => void removeStaff(item.user_id, item.role)}>Remove role</button></div>)}</div></section>}
+  </main>;
 }
