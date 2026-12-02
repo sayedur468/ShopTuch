@@ -613,3 +613,26 @@
     min-height: 40px;
   }
 }
+
+
+/* SHOPТUCH — FULL WIDTH MOBILE MENU LINKS */
+
+@media (max-width: 760px) {
+  .main-nav {
+    align-items: stretch !important;
+    gap: 0 !important;
+  }
+
+  .main-nav a {
+    display: block;
+    width: 100%;
+    padding: 14px 0;
+    border-bottom: 1px solid #eee;
+    box-sizing: border-box;
+  }
+
+  .main-nav a.active {
+    border-bottom: 1px solid #b89b70;
+    padding-bottom: 14px;
+  }
+}
