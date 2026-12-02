@@ -78,7 +78,7 @@ export default function AdminPage() {
   const [productForm, setProductForm] = useState<ProductForm>(emptyProduct);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [images, setImages] = useState<ProductImage[]>([]);
-  const [imageUrl, setImageUrl] = useState("");
+  const [selectedImages, setSelectedImages] = useState<File[]>([]);
   const [variants, setVariants] = useState<Variant[]>([]);
   const [variantForm, setVariantForm] = useState<VariantForm>(emptyVariant);
   const [newCategory, setNewCategory] = useState({ name: "", slug: "", description: "", image_url: "" });
@@ -132,8 +132,33 @@ export default function AdminPage() {
     setProductForm((current) => ({ ...current, [key]: value }));
   }
   function resetProduct() {
-    setProductForm(emptyProduct); setEditingId(null); setImages([]); setVariants([]); setImageUrl(""); setVariantForm(emptyVariant);
+    setProductForm(emptyProduct); setEditingId(null); setImages([]); setSelectedImages([]); setVariants([]); setVariantForm(emptyVariant);
   }
+  async function uploadProductImages(productId: string, files: File[]) {
+    if (!files.length) return [];
+    const client = db();
+    const rows: Omit<ProductImage, "id">[] = [];
+    for (const [index, file] of files.entries()) {
+      if (!file.type.startsWith("image/")) throw new Error(`${file.name} is not an image file.`);
+      if (file.size > 10 * 1024 * 1024) throw new Error(`${file.name} is larger than 10 MB. Choose a smaller image.`);
+      const safeName = file.name.replace(/[^a-zA-Z0-9._-]/g, "-");
+      const storagePath = `${productId}/${Date.now()}-${index}-${safeName}`;
+      const { error: uploadError } = await client.storage.from("product-images").upload(storagePath, file, {
+        cacheControl: "3600", upsert: false, contentType: file.type,
+      });
+      if (uploadError) throw uploadError;
+      const { data: publicData } = client.storage.from("product-images").getPublicUrl(storagePath);
+      rows.push({
+        product_id: productId, url: publicData.publicUrl,
+        alt: productForm.name.trim() || "ShopTuch product image",
+        sort_order: images.length + index,
+      });
+    }
+    const { data, error: insertError } = await client.from("product_images").insert(rows).select("*");
+    if (insertError) throw insertError;
+    return (data ?? []) as ProductImage[];
+  }
+
   async function saveProduct(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const regular = Number(productForm.regular_price);
@@ -168,6 +193,10 @@ export default function AdminPage() {
         productId = data.id;
       }
       if (!productId) throw new Error("Product ID was not returned.");
+      if (selectedImages.length) {
+        await uploadProductImages(productId, selectedImages);
+        setSelectedImages([]);
+      }
       for (const [index, image] of images.entries()) {
         if (image.product_id !== productId) continue;
         const { error: e } = await client.from("product_images").update({ sort_order: index }).eq("id", image.id);
@@ -211,7 +240,7 @@ export default function AdminPage() {
         track_quantity: specs.track_quantity !== false, is_active: !!full.is_active, is_featured: !!full.is_featured,
         is_best_seller: !!full.is_best_seller, is_new: !!full.is_new, is_trending: !!full.is_trending,
       });
-      setEditingId(product.id); setImages((imageRows ?? []) as ProductImage[]);
+      setEditingId(product.id); setImages((imageRows ?? []) as ProductImage[]); setSelectedImages([]);
       setVariants((variantRows ?? []).map((v: any) => ({ ...v, quantity: v.inventory?.[0]?.quantity ?? v.inventory?.quantity ?? 0 })) as Variant[]);
       setTab("products");
       window.scrollTo({ top: 0, behavior: "smooth" });
@@ -219,12 +248,12 @@ export default function AdminPage() {
     finally { setBusy(false); }
   }
 
-  async function addImage() {
-    if (!editingId || !imageUrl.trim()) return;
+  async function uploadImagesToExistingProduct() {
+    if (!editingId || !selectedImages.length) return;
     await perform(async () => {
-      const { data, error: e } = await db().from("product_images").insert({ product_id: editingId, url: imageUrl.trim(), alt: productForm.name || "Product image", sort_order: images.length }).select("*").single();
-      if (e) throw e;
-      setImages((current) => [...current, data as ProductImage]); setImageUrl("");
+      const uploaded = await uploadProductImages(editingId, selectedImages);
+      setImages((current) => [...current, ...uploaded]);
+      setSelectedImages([]);
     });
   }
   async function deleteImage(id: string) {
@@ -375,10 +404,7 @@ export default function AdminPage() {
             <Check title="New arrival" checked={productForm.is_new} onChange={(v) => updateProduct("is_new", v)} />
             <Check title="Trending" checked={productForm.is_trending} onChange={(v) => updateProduct("is_trending", v)} />
           </div>
-          {editingId && <div style={{ ...panel, background: "#fafafa" }}><h3 style={{ marginTop: 0 }}>Product gallery</h3><p style={{ color: "#777", fontSize: 12 }}>Add image URLs. Uploading files to Supabase Storage is not included in this screen.</p><div style={{ display: "flex", gap: 8 }}><input style={input} value={imageUrl} placeholder="https://..." onChange={(e) => setImageUrl(e.target.value)} /><button type="button" style={button} onClick={() => void addImage()}>Add image</button></div><div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(130px,1fr))", gap: 10, marginTop: 12 }}>{images.map((image) => <div key={image.id} style={{ border: "1px solid #ddd", borderRadius: 7, padding: 7 }}><img src={image.url} alt={image.alt} style={{ width: "100%", height: 100, objectFit: "contain" }} /><button type="button" style={{ ...secondary, width: "100%", marginTop: 5 }} onClick={() => void deleteImage(image.id)}>Delete</button></div>)}</div>
-            <h3>Variants & inventory</h3><div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(130px,1fr))", gap: 8 }}><input style={input} placeholder="SKU (auto if blank)" value={variantForm.sku} onChange={(e) => setVariantForm({ ...variantForm, sku: e.target.value })} /><input style={input} placeholder="Size" value={variantForm.size} onChange={(e) => setVariantForm({ ...variantForm, size: e.target.value })} /><input style={input} placeholder="Color" value={variantForm.color} onChange={(e) => setVariantForm({ ...variantForm, color: e.target.value })} /><input style={input} type="number" placeholder="Price override" value={variantForm.price_override} onChange={(e) => setVariantForm({ ...variantForm, price_override: e.target.value })} /><input style={input} type="number" placeholder="Quantity" value={variantForm.quantity} onChange={(e) => setVariantForm({ ...variantForm, quantity: e.target.value })} /><button type="button" style={button} onClick={() => void addVariant()}>Add variant</button></div>
-            {variants.map((v) => <div key={v.id} style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(100px,1fr))", gap: 7, alignItems: "center", borderTop: "1px solid #ddd", padding: "9px 0" }}><input style={input} value={v.sku} aria-label="Variant SKU" onChange={(e) => setVariants((list) => list.map((x) => x.id === v.id ? { ...x, sku: e.target.value } : x))} /><input style={input} value={v.size || ""} aria-label="Variant size" onChange={(e) => setVariants((list) => list.map((x) => x.id === v.id ? { ...x, size: e.target.value } : x))} /><input style={input} value={v.color || ""} aria-label="Variant color" onChange={(e) => setVariants((list) => list.map((x) => x.id === v.id ? { ...x, color: e.target.value } : x))} /><input style={input} type="number" value={v.price_override ?? ""} aria-label="Variant price" onChange={(e) => setVariants((list) => list.map((x) => x.id === v.id ? { ...x, price_override: e.target.value ? Number(e.target.value) : null } : x))} /><input style={input} type="number" value={v.quantity} aria-label="Variant quantity" onChange={(e) => setVariants((list) => list.map((x) => x.id === v.id ? { ...x, quantity: Number(e.target.value) } : x))} /><button type="button" style={button} onClick={() => void saveVariant(v)}>Save</button><button type="button" style={secondary} onClick={() => void deleteVariant(v.id)}>Delete</button></div>)}
-          </div>}
+          {<div style={{ ...panel, background: "#fafafa" }}><h3 style={{ marginTop: 0 }}>Product gallery</h3><p style={{ color: "#777", fontSize: 12 }}>Select images directly from your phone or computer. Images up to 10 MB each. {editingId ? "Upload selected images below." : "Images will upload automatically when you create the product."}</p><label style={{ ...label, border: "1px dashed #aaa", borderRadius: 8, padding: 16, textAlign: "center", cursor: "pointer" }}><span style={{ display: "block", marginBottom: 8 }}>锛� Choose product images</span><input type="file" accept="image/*" multiple style={{ maxWidth: "100%" }} onChange={(e) => setSelectedImages(Array.from(e.target.files ?? []))} /></label>{selectedImages.length > 0 && <div style={{ fontSize: 12, margin: "8px 0" }}>{selectedImages.length} image(s) selected: {selectedImages.map((file) => file.name).join(", ")}</div>}{editingId && <button type="button" style={button} disabled={!selectedImages.length || busy} onClick={() => void uploadImagesToExistingProduct()}>Upload selected images</button>}<div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(130px,1fr))", gap: 10, marginTop: 12 }}>{images.map((image) => <div key={image.id} style={{ border: "1px solid #ddd", borderRadius: 7, padding: 7 }}><img src={image.url} alt={image.alt} style={{ width: "100%", height: 100, objectFit: "contain" }} /><button type="button" style={{ ...secondary, width: "100%", marginTop: 5 }} onClick={() => void deleteImage(image.id)}>Delete</button></div>)}</div></div>}
           <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}><button type="submit" style={button} disabled={busy}>{editingId ? "Save product changes" : "Create product"}</button>{editingId && <button type="button" style={secondary} onClick={resetProduct}>Cancel editing</button>}</div>
         </form>
       </div>
