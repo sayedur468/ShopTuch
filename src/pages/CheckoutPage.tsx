@@ -1,5 +1,6 @@
 
-import { FormEvent, useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
+import type { FormEvent } from "react";
 import { Link } from "react-router-dom";
 import { supabase } from "../lib/supabase";
 import { useShopStore } from "../stores/shopStore";
@@ -55,7 +56,7 @@ export default function CheckoutPage() {
     city: "",
     state: "",
     postalCode: "",
-    countryCode: "SA",
+    countryCode: "US",
     coupon: "",
   });
 
@@ -72,7 +73,7 @@ export default function CheckoutPage() {
 
   useEffect(() => {
     if (!supabase) {
-      setConfigError("Supabase সংযুক্ত করা হয়নি।");
+      setConfigError("Supabase is not configured.");
       setConfigLoading(false);
       return;
     }
@@ -114,7 +115,7 @@ export default function CheckoutPage() {
         setCodEnabled(paymentSettings?.cod_enabled === true);
 
         if (!shippingData.length) {
-          setConfigError("কোনো সক্রিয় Shipping Method পাওয়া যায়নি।");
+          setConfigError("No active shipping method was found.");
         }
       } catch (err) {
         if (!active) return;
@@ -122,7 +123,7 @@ export default function CheckoutPage() {
         setConfigError(
           err instanceof Error
             ? err.message
-            : "Checkout settings লোড করা যায়নি।"
+            : "Unable to load checkout settings."
         );
       } finally {
         if (active) setConfigLoading(false);
@@ -154,19 +155,19 @@ export default function CheckoutPage() {
     setError("");
 
     if (!supabase) {
-      setError("Supabase সংযুক্ত করা হয়নি।");
+      setError("Supabase is not configured.");
       return;
     }
 
     if (loading) return;
 
     if (!cart.length) {
-      setError("আপনার Cart খালি।");
+      setError("Your shopping bag is empty.");
       return;
     }
 
     if (configLoading) {
-      setError("Checkout settings লোড হচ্ছে। একটু অপেক্ষা করুন।");
+      setError("Checkout settings are still loading.");
       return;
     }
 
@@ -176,12 +177,12 @@ export default function CheckoutPage() {
     }
 
     if (!codEnabled) {
-      setError("Cash on Delivery এখনো Admin Settings থেকে চালু করা হয়নি।");
+      setError("Cash on Delivery is not enabled in Admin Settings.");
       return;
     }
 
     if (!shippingId || !selected) {
-      setError("একটি সক্রিয় Shipping Method নির্বাচন করুন।");
+      setError("Please select an active shipping method.");
       return;
     }
 
@@ -191,17 +192,19 @@ export default function CheckoutPage() {
       !form.line1.trim() ||
       !form.city.trim()
     ) {
-      setError("নাম, ফোন নম্বর, ঠিকানা এবং City পূরণ করুন।");
+      setError("Please complete your name, phone, address and city.");
       return;
     }
 
-    if (!/^[A-Z]{2}$/.test(form.countryCode.trim().toUpperCase())) {
-      setError("Country Code অবশ্যই ২ অক্ষরের হতে হবে। যেমন: SA");
+    const countryCode = form.countryCode.trim().toUpperCase();
+
+    if (!/^[A-Z]{2}$/.test(countryCode)) {
+      setError("Country code must contain exactly two letters, e.g. US.");
       return;
     }
 
     if (!user && !form.email.trim()) {
-      setError("Email address দিন।");
+      setError("Please enter your email address.");
       return;
     }
 
@@ -213,7 +216,7 @@ export default function CheckoutPage() {
           !line.product.sku
       )
     ) {
-      setError("Cart-এ কোনো পণ্যের তথ্য সঠিক নয়।");
+      setError("Some shopping bag item details are invalid.");
       return;
     }
 
@@ -223,18 +226,30 @@ export default function CheckoutPage() {
       const variantQuantities = new Map<string, number>();
 
       for (const line of cart) {
-        const { data: variant, error: variantError } = await supabase
+        let variantQuery = supabase
           .from("product_variants")
           .select("id")
-          .eq("sku", `${line.product.sku}-ONE`)
-          .eq("is_active", true)
-          .maybeSingle();
+          .eq("is_active", true);
+
+        if (line.variantId) {
+          variantQuery = variantQuery
+            .eq("id", line.variantId)
+            .eq("product_id", line.product.id);
+        } else {
+          variantQuery = variantQuery.eq(
+            "sku",
+            `${line.product.sku}-ONE`
+          );
+        }
+
+        const { data: variant, error: variantError } =
+          await variantQuery.maybeSingle();
 
         if (variantError) throw variantError;
 
         if (!variant) {
           throw new Error(
-            `${line.product.name}: এই পণ্যের Variant পাওয়া যায়নি।`
+            `${line.product.name}: The selected product variant is unavailable. Please remove it and add it again.`
           );
         }
 
@@ -260,7 +275,7 @@ export default function CheckoutPage() {
         city: form.city.trim(),
         state: form.state.trim() || null,
         postal_code: form.postalCode.trim() || null,
-        country_code: form.countryCode.trim().toUpperCase(),
+        country_code: countryCode,
       };
 
       const { data, error: orderError } = await supabase.rpc("place_order", {
@@ -282,7 +297,7 @@ export default function CheckoutPage() {
         !result.order_number ||
         result.grand_total === undefined
       ) {
-        throw new Error("Order তৈরি হয়েছে কি না নিশ্চিত করা যাচ্ছে না।");
+        throw new Error("Unable to confirm whether the order was created.");
       }
 
       setPlaced(result as PlacedOrder);
@@ -291,7 +306,7 @@ export default function CheckoutPage() {
       setError(
         err instanceof Error
           ? err.message
-          : "Order করা যায়নি। আবার চেষ্টা করুন।"
+          : "Unable to place your order. Please try again."
       );
     } finally {
       setLoading(false);
@@ -322,7 +337,7 @@ export default function CheckoutPage() {
               Order tracking token: {placed.tracking_token}
             </p>
             <p className="muted">
-              Tracking token নিরাপদে সংরক্ষণ করুন। এটি অন্য কাউকে দেবেন না।
+              Keep your tracking token secure.
             </p>
           </>
         )}
@@ -440,7 +455,7 @@ export default function CheckoutPage() {
               <input
                 required
                 maxLength={2}
-                placeholder="SA"
+                placeholder="US"
                 value={form.countryCode}
                 onChange={(e) =>
                   update("countryCode", e.target.value.toUpperCase())
@@ -487,7 +502,7 @@ export default function CheckoutPage() {
           </div>
 
           {configLoading && (
-            <p className="muted">Checkout settings লোড হচ্ছে...</p>
+            <p className="muted">Loading checkout settings...</p>
           )}
 
           {configError && (
@@ -518,7 +533,7 @@ export default function CheckoutPage() {
 
           {!codEnabled && !configLoading && !configError && (
             <p className="muted">
-              COD এখনো Store Settings-এ সক্রিয় নয়।
+              COD is not enabled in Store Settings.
             </p>
           )}
         </form>
@@ -527,7 +542,7 @@ export default function CheckoutPage() {
           <h2>Order summary</h2>
 
           {cart.map((line) => (
-            <div key={`${line.product.id}-${line.size}-${line.color}`}>
+            <div key={`${line.product.id}-${line.variantId ?? line.size}-${line.color}`}>
               <span>
                 {line.product.name} × {line.quantity}
               </span>
@@ -552,8 +567,7 @@ export default function CheckoutPage() {
 
           <p className="muted">
             *Final total, stock, coupon and shipping charges are verified
-            securely by the database. Demo prices may differ from live
-            catalog prices.
+            securely by the database.
           </p>
 
           <Link className="text-link" to="/cart">
@@ -564,4 +578,3 @@ export default function CheckoutPage() {
     </section>
   );
 }
-
